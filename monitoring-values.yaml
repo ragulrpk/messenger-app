@@ -1,0 +1,53 @@
+
+# ============================================
+# Let's Talk - Kubernetes Monitoring
+# Prometheus + Grafana
+# Environment: Docker Desktop (Local)
+# ============================================
+
+# 1. Alertmanager
+# Disabled for local development
+alertmanager:
+  enabled: false
+
+# 2. Kubernetes Control Plane Monitoring
+# Disabled to reduce resource consumption
+kubeEtcd:
+  enabled: false
+
+kubeControllerManager:
+  enabled: false
+
+kubeScheduler:
+  enabled: false
+
+kubeProxy:
+  enabled: false
+
+# 3. Prometheus Configuration
+prometheus:
+  prometheusSpec:
+    # Store metrics for 2 days
+    retention: 2d
+
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 2Gi
+
+# 4. Grafana Configuration
+grafana:
+  enabled: true
+
+  # Local development only
+  persistence:
+    enabled: false
+
+# 5. Node Exporter Configuration
+# Fix Docker Desktop mount propagation error
+prometheus-node-exporter:
+  hostRootFsMount:
+    enabled: true
+    mountPropagation: None
