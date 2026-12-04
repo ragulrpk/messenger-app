@@ -142,6 +142,11 @@
   color: var(--theme-d9f0e1, #d9f0e1);
 }
 :root:is([data-theme="dark"], [data-theme="ocean"], [data-theme="forest"])
+  .chat-avatar.offline-avatar {
+  background: #373b42;
+  color: #e0e3e8;
+}
+:root:is([data-theme="dark"], [data-theme="ocean"], [data-theme="forest"])
   .group-avatar {
   background: var(--theme-51422f, #51422f);
   color: var(--theme-f4d7a6, #f4d7a6);

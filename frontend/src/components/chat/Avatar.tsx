@@ -1,4 +1,3 @@
-import type { PresenceStatus } from "../../types/chat";
 import { statusLabels } from "./presence";
 // Render a profile image or initials with presence styling.
 export default function Avatar({
@@ -6,16 +5,14 @@ export default function Avatar({
   group = false,
   online,
   url,
-  status,
 }: {
   name: string;
   group?: boolean;
   online?: boolean;
   url?: string;
-  status?: PresenceStatus;
 }) {
   return (
-    <span className={`chat-avatar ${group ? "group-avatar" : ""}`}>
+    <span className={`chat-avatar${group ? " group-avatar" : ""}${online === false ? " offline-avatar" : ""}`}>
       {url ? (
         <img src={url} alt="" />
       ) : group ? (
@@ -29,11 +26,12 @@ export default function Avatar({
           .join("")
           .toUpperCase()
       )}
-      {(status || online !== undefined) && (
+      {online !== undefined && (
         <span
-          className={"presence " + (status ?? (online ? "online" : "offline"))}
+          className={"presence " + (online ? "online" : "offline")}
           role="img"
-          aria-label={statusLabels[status ?? (online ? "online" : "offline")]}
+          aria-label={statusLabels[online ? "online" : "offline"]}
+          title={statusLabels[online ? "online" : "offline"]}
         />
       )}
     </span>

@@ -26,8 +26,10 @@ test("live events use wss, reconnect, refresh on ready and clean up on account c
   window.clearTimeout = (id) => timers.delete(id);
   const instances = [];
   class Socket {
+    static OPEN = 1;
     static CLOSED = 3;
     readyState = 1;
+    sent = [];
     constructor(url) {
       this.url = String(url);
       instances.push(this);
@@ -38,6 +40,9 @@ test("live events use wss, reconnect, refresh on ready and clean up on account c
     }
     receive(data) {
       this.onmessage?.({ data });
+    }
+    send(data) {
+      this.sent.push(data);
     }
   }
   window.WebSocket = Socket;
@@ -60,6 +65,7 @@ test("live events use wss, reconnect, refresh on ready and clean up on account c
     instances[0].receive("heartbeat");
     instances[0].receive("untrusted-command");
     instances[0].receive("refresh");
+    assert.deepEqual(instances[0].sent, ["listening", "listening"]);
     assert.equal(refreshes, 2);
     const id = "12345678-1234-1234-1234-123456789abc";
     instances[0].receive(`typing:${id}:true`);

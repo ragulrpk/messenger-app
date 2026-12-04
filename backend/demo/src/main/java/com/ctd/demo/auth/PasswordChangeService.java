@@ -25,7 +25,7 @@ public class PasswordChangeService {
         if (!limiter.allow("password-change:" + username))
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         validate(request.currentPassword(), "currentPassword", false);
-        validate(request.newPassword(), "newPassword", true);
+        validateNewPassword(request.newPassword());
         if (!request.newPassword().equals(request.confirmPassword()))
             throw new PasswordChangeRejected("confirmPassword", "Passwords do not match.");
         var user = users.lockByUsername(username).filter(u -> u.isEnabled())
@@ -40,12 +40,16 @@ public class PasswordChangeService {
         user.changePasswordHash(encoder.encode(request.newPassword()));
     }
 
-    static void validate(String password, String field, boolean replacement) {
+    public static void validateNewPassword(String password) {
+        validate(password, "newPassword", true);
+    }
+
+    private static void validate(String password, String field, boolean replacement) {
         if (password == null || password.isBlank())
             throw new PasswordChangeRejected(field, "Enter a password.");
         if (password.getBytes(StandardCharsets.UTF_8).length > 72)
             throw new PasswordChangeRejected(field, "Password must be 72 UTF-8 bytes or fewer.");
-        if (replacement && password.length() < 12)
-            throw new PasswordChangeRejected(field, "Use at least 12 characters.");
+        if (replacement && password.length() < 8)
+            throw new PasswordChangeRejected(field, "Use at least 8 characters.");
     }
 }

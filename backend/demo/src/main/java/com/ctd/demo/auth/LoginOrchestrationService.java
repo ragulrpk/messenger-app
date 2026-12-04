@@ -73,7 +73,8 @@ public class LoginOrchestrationService {
     }
 
     /** The sign-in or reset waiting for a new password; kept server-side in the anonymous session. */
-    record Pending(UUID user, String loginId, OneTimeCodes.Purpose purpose, long startedAt) implements Serializable { }
+    record Pending(UUID user, String loginId, OneTimeCodes.Purpose purpose, long startedAt,
+                   String credentialStamp) implements Serializable { }
     /** The browser's next step: choose a new password. */
     public record Challenge(String status, boolean passwordChangeRequired) { }
     public record VerifyRequest(String newPassword, String confirmPassword) {
@@ -140,8 +141,7 @@ public class LoginOrchestrationService {
         var pending = pending(request, OneTimeCodes.Purpose.ADMIN_LOGIN, OneTimeCodes.Purpose.FIRST_LOGIN);
         String hash = newPasswordHash(pending, body);
         return transactions.execute(status -> {
-            var account = users.lockByUsername(pending.loginId()).filter(u -> u.getId().equals(pending.user()) && u.isEnabled())
-                    .orElseThrow(() -> new SignInRejected(HttpStatus.UNAUTHORIZED, "SIGN_IN_FAILED", "Start signing in again."));
+            var account = lockPendingAccount(pending);
             boolean admin = pending.purpose() == OneTimeCodes.Purpose.ADMIN_LOGIN;
             if (admin && !account.isAdministrator())
                 throw new SignInRejected(HttpStatus.FORBIDDEN, "NOT_ADMINISTRATOR", "This account is no longer an administrator.");
@@ -173,8 +173,7 @@ public class LoginOrchestrationService {
         var pending = pending(request, OneTimeCodes.Purpose.PASSWORD_RESET);
         String hash = newPasswordHash(pending, body);
         transactions.executeWithoutResult(status -> {
-            var account = users.lockByUsername(pending.loginId()).filter(u -> u.getId().equals(pending.user()) && u.isEnabled())
-                    .orElseThrow(() -> new SignInRejected(HttpStatus.UNAUTHORIZED, "SIGN_IN_FAILED", "Start again."));
+            var account = lockPendingAccount(pending);
             // A new hash changes the credential stamp, which ends every existing session at its next request.
             account.changePasswordHash(hash);
             history.record(account.getId(), pending.loginId(), SignInEvents.Outcome.PASSWORD_RESET, request.getRemoteAddr());
@@ -184,10 +183,18 @@ public class LoginOrchestrationService {
 
     // ---- Shared steps --------------------------------------------------------------------------------
 
+    private AppUser lockPendingAccount(Pending pending) {
+        return users.lockByUsername(pending.loginId())
+                .filter(user -> user.getId().equals(pending.user()) && user.isEnabled())
+                .filter(user -> CredentialStamp.matches(pending.credentialStamp(), user.getPasswordHash()))
+                .orElseThrow(() -> new SignInRejected(HttpStatus.BAD_REQUEST, "NO_PENDING_SIGN_IN", "Start again."));
+    }
+
     /** Remembers the sign-in or reset in the anonymous session until the new password arrives. */
     private Challenge challenge(AppUser account, String loginId, OneTimeCodes.Purpose purpose, HttpServletRequest request) {
         request.getSession(true).setAttribute(PENDING,
-                new Pending(account.getId(), loginId, purpose, System.currentTimeMillis()));
+                new Pending(account.getId(), loginId, purpose, System.currentTimeMillis(),
+                        CredentialStamp.of(account.getPasswordHash())));
         return new Challenge("PASSWORD_CHANGE_REQUIRED", true);
     }
 
@@ -201,7 +208,7 @@ public class LoginOrchestrationService {
     }
 
     private String newPasswordHash(Pending pending, VerifyRequest body) {
-        PasswordChangeService.validate(body.newPassword(), "newPassword", true);
+        PasswordChangeService.validateNewPassword(body.newPassword());
         if (!body.newPassword().equals(body.confirmPassword()))
             throw new PasswordChangeRejected("confirmPassword", "Passwords do not match.");
         var account = users.findById(pending.user()).orElseThrow();

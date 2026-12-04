@@ -167,7 +167,7 @@ export default function ChatPage({
       document.title = document.title.replace(badge, "");
     };
   }, [unreadTotal]);
-  const profile = { ...user, online: status === "online", status, note };
+  const profile = { ...user, online: chat.connected, status, note };
   const selected = conversations.find((c) => c.id === selectedId && !c.hidden);
   // Load the open group's members, again whenever its membership changes.
   const openGroupId = selected?.type === "GROUP" ? selected.id : null;

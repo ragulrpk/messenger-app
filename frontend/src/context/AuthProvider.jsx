@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { clearNotificationDevice } from "../services/notifications";
+import { randomUuid } from "../services/randomUuid.js";
 import { AuthContext } from "./useAuth";
 import {
   getCurrentUser,
@@ -13,7 +14,7 @@ const sessionChangeKey = "messenger.session-change";
 function notifySessionChange() {
   try {
     // Signal only: never share credentials or user data through browser storage.
-    window.localStorage.setItem(sessionChangeKey, crypto.randomUUID());
+    window.localStorage.setItem(sessionChangeKey, randomUuid());
   } catch {
     /* Focus revalidation still works when storage is unavailable. */
   }

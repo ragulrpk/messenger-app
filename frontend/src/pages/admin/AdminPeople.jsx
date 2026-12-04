@@ -4,7 +4,7 @@ import {
   createPerson,
   getPerson,
   listPeople,
-  requirePasswordReset,
+  resetPersonPassword,
   setPersonAdministrator,
   setPersonEnabled,
   signOutPerson,
@@ -50,6 +50,8 @@ export default function AdminPeople({ self }) {
   const [issued, setIssued] = useState(null);
   const [report, setReport] = useState(null);
   const [file, setFile] = useState(null);
+  const [reset, setReset] = useState(null);
+  const [resetNotice, setResetNotice] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -81,6 +83,8 @@ export default function AdminPeople({ self }) {
     const detail = await run(() => getPerson(id));
     if (!detail) return;
     setSelected(detail);
+    setReset(null);
+    setResetNotice("");
     const { name, email, mobile, cadre } = detail.person;
     setEdit({
       name,
@@ -100,6 +104,18 @@ export default function AdminPeople({ self }) {
       ...previous,
       items: previous.items.map((p) => (p.id === person.id ? person : p)),
     }));
+    return person;
+  }
+
+  async function submitReset(event) {
+    event.preventDefault();
+    const changed = await act(null, () =>
+      resetPersonPassword(person.id, reset.password),
+    );
+    if (changed) {
+      setReset(null);
+      setResetNotice(`Password reset for ${changed.name}.`);
+    }
   }
 
   async function add(event) {
@@ -289,14 +305,13 @@ export default function AdminPeople({ self }) {
                 <button
                   type="button"
                   disabled={pending}
-                  onClick={() =>
-                    act(
-                      `Require ${person.name} to reset their password? Their current password stops working; they set a new one with "Forgot password", using a code sent to their email.`,
-                      () => requirePasswordReset(person.id),
-                    )
-                  }
+                  onClick={() => {
+                    setError("");
+                    setResetNotice("");
+                    setReset({ password: "", visible: false });
+                  }}
                 >
-                  Require password reset
+                  Reset password
                 </button>
               )}
               <button
@@ -318,6 +333,47 @@ export default function AdminPeople({ self }) {
               </button>
             </div>
           </div>
+          {reset && (
+            <form className="password-form" onSubmit={submitReset}>
+              <p>
+                This signs {person.name} out on all devices. Share the temporary
+                password directly so they can sign in and choose their own.
+              </p>
+              <TextField
+                id="admin-reset-password"
+                label="New temporary password"
+                type={reset.visible ? "text" : "password"}
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={72}
+                required
+                autoFocus
+                disabled={pending}
+                value={reset.password}
+                onChange={(password) => setReset({ ...reset, password })}
+              />
+              <label className="password-visibility">
+                <input
+                  type="checkbox"
+                  checked={reset.visible}
+                  disabled={pending}
+                  onChange={(event) =>
+                    setReset({ ...reset, visible: event.target.checked })
+                  }
+                />
+                Show temporary password
+              </label>
+              <div className="password-actions">
+                <button type="submit" disabled={pending}>
+                  Save temporary password
+                </button>
+                <button type="button" disabled={pending} onClick={() => setReset(null)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+          {resetNotice && <p role="status">{resetNotice}</p>}
           <ol className="admin-audit" aria-label="Recent sign-ins">
             {selected.signIns.map((event, index) => (
               <li key={`${event.occurredAt}-${index}`}>

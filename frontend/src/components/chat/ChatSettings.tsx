@@ -57,7 +57,7 @@ export default function ChatSettings({
       <div className="settings-panel">
         <strong>Settings</strong>
         <div className="settings-identity">
-          <Avatar name={user.name} status={status} url={user.avatarUrl} />
+          <Avatar name={user.name} online={user.online} url={user.avatarUrl} />
           <div>
             <strong>{user.name}</strong>
             <small>{statusLabels[status]}</small>

@@ -90,6 +90,7 @@ export interface Conversation {
   updatedAt: string;
   messages: ChatMessage[];
   lastMessage?: ChatMessage | null;
+  online?: boolean;
   // The other person's chosen status and note.
   status?: PresenceStatus;
   note?: string;

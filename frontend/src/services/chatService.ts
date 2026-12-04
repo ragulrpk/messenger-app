@@ -26,6 +26,7 @@ export interface ConversationSummary {
   // The other person's chosen status and note.
   targetStatus: PresenceStatus;
   targetNote: string;
+  targetOnline: boolean;
   // How far the other person has received and read the conversation; in a
   // group, the lowest across the other members.
   targetDeliveredSequence: number;

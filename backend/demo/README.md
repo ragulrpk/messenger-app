@@ -27,7 +27,7 @@ The Maven wrapper currently fails on this Windows installation because its gener
 
 ## Create your first local account
 
-Before starting, set `BOOTSTRAP_USERNAME` and `BOOTSTRAP_PASSWORD` in the terminal. Choose a username containing 3–64 lowercase letters, digits, dots, underscores, or hyphens, and a password of at least 12 characters, at most 72 UTF-8 bytes. For example:
+Before starting, set `BOOTSTRAP_USERNAME` and `BOOTSTRAP_PASSWORD` in the terminal. Choose a username containing 3–64 lowercase letters, digits, dots, underscores, or hyphens, and a password of at least 8 characters, at most 72 UTF-8 bytes. For example:
 
 ```powershell
 $env:BOOTSTRAP_USERNAME = 'ragul'

@@ -86,7 +86,7 @@ public class ChatService {
      *  The caller's messages up to targetDeliveredSequence reached the other person; up to targetReadSequence they were seen. */
     public record Conversation(UUID id, UUID targetId, String name, Instant updatedAt, Message lastMessage,
                                boolean pinned, boolean muted, boolean hidden, int unread,
-                               String targetStatus, String targetNote,
+                               String targetStatus, String targetNote, boolean targetOnline,
                                long targetReadSequence, long targetDeliveredSequence,
                                String type, String role, int memberCount, boolean adminsOnly, long historyFromSequence,
                                boolean archived) { }

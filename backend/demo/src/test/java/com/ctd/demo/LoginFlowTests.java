@@ -34,7 +34,7 @@ class LoginFlowTests {
     private static final String PASSWORD = "EmployeePassword!12";
     private static final String ADMIN = "AdministratorPassword!12";
     private static final String TEMP = "TemporaryPassword!12";
-    private static final String NEW = "ChosenPassword!1234";
+    private static final String NEW = "Chosen!8";
     private static final String USERS = "/api/v1/users";
     @Autowired MockMvc mvc;
     @Autowired UserRepository users;
@@ -114,7 +114,7 @@ class LoginFlowTests {
         login(session, "/login", "fresh", TEMP).andExpect(jsonPath("$.status").value("PASSWORD_CHANGE_REQUIRED"))
                 .andExpect(jsonPath("$.passwordChangeRequired").value(true));
         me(session).andExpect(status().isUnauthorized());
-        post(session, "/login/verify", newPassword("short")).andExpect(status().isBadRequest())
+        post(session, "/login/verify", newPassword("Short!7")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.newPassword").exists());
         post(session, "/login/verify", newPassword(TEMP)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.newPassword").exists());

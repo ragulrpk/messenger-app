@@ -29,8 +29,8 @@ export const setPersonEnabled = (id, enabled) =>
 export const setPersonAdministrator = (id, administrator) =>
   change(`/people/${id}/administrator`, { administrator });
 export const signOutPerson = (id) => change(`/people/${id}/sign-out`);
-export const requirePasswordReset = (id) =>
-  change(`/people/${id}/password-reset`);
+export const resetPersonPassword = (id, newPassword) =>
+  change(`/people/${id}/password-reset`, { newPassword });
 // A CSV without passwords; returns { imported, skipped: [{ line, reason }] }.
 export async function bulkAddPeople(file) {
   const csrf = await csrfHeaders(loginUrl);

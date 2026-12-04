@@ -116,6 +116,47 @@ class ChatWebSocketTests {
     }
 
     @Test
+    void presenceRequiresAListenerAndSurvivesClosingOnlyOneTab() throws Exception {
+        UUID conversation = chat.direct("ws-alice", bob).id();
+        try (var alice = login("ws-alice"); var other = login("ws-bob")) {
+            var observer = new Inbox();
+            var first = new Inbox();
+            var second = new Inbox();
+            var watcher = connect(alice, observer, "http://localhost:5173");
+            var tab = connect(other, first, "http://localhost:5173");
+            var otherTab = connect(other, second, "http://localhost:5173");
+            try {
+                assertThat(observer.next()).isEqualTo("ready");
+                assertThat(first.next()).isEqualTo("ready");
+                assertThat(second.next()).isEqualTo("ready");
+                assertThat(chat.conversation("ws-alice", conversation).targetOnline()).isFalse();
+
+                tab.sendText("listening", true).join();
+                assertThat(observer.next()).isEqualTo("refresh");
+                assertThat(chat.conversation("ws-alice", conversation).targetOnline()).isTrue();
+                otherTab.sendText("listening", true).join();
+                assertThat(observer.next()).isEqualTo("refresh");
+
+                tab.sendClose(WebSocket.NORMAL_CLOSURE, "").join();
+                assertThat(observer.next()).isEqualTo("refresh");
+                assertThat(chat.conversation("ws-alice", conversation).targetOnline()).isTrue();
+
+                var logout = other.send(HttpRequest.newBuilder(URI.create(url("/api/v1/users/logout")))
+                        .header("X-CSRF-TOKEN", token(other)).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                        HttpResponse.BodyHandlers.discarding());
+                assertThat(logout.statusCode()).isEqualTo(204);
+                sockets.heartbeat();
+                assertThat(observer.next()).isEqualTo("refresh");
+                assertThat(chat.conversation("ws-alice", conversation).targetOnline()).isFalse();
+            } finally {
+                watcher.abort();
+                tab.abort();
+                otherTab.abort();
+            }
+        }
+    }
+
+    @Test
     void committedChangesReachOnlyParticipantsAndRetryDoesNotRepublish() throws Exception {
         try (var alice = login("ws-alice"); var other = login("ws-bob"); var eve = login("ws-eve")) {
             Inbox a = new Inbox(), b = new Inbox(), e = new Inbox();

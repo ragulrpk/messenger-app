@@ -548,6 +548,10 @@
   background: #e8ede6;
   color: #4d6256;
 }
+.chat-avatar.offline-avatar {
+  background: #e8eaed;
+  color: #4c535d;
+}
 .group-avatar {
   background: #fae9d7;
   color: #8b602f;
@@ -1049,6 +1053,16 @@
   width: 34px;
   height: 34px;
   padding: 0;
+  touch-action: manipulation;
+}
+.message-composer .send-button svg {
+  pointer-events: none;
+}
+@media (pointer: coarse) {
+  .message-composer .send-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .chat-settings .settings-panel {
   width: 290px;
@@ -1098,22 +1112,6 @@
 .status-setting select:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
-}
-.presence.busy,
-.presence.meeting {
-  background: #c14343;
-}
-.presence.busy::after {
-  content: "";
-  position: absolute;
-  left: 1px;
-  right: 1px;
-  top: 3px;
-  height: 1px;
-  background: #fff;
-}
-.presence.meeting {
-  background: #b44b76;
 }
 .presence.offline {
   background: #8c9690;

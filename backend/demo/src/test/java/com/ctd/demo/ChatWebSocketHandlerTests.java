@@ -1,6 +1,7 @@
 package com.ctd.demo;
 
 import com.ctd.demo.chat.ChatWebSocketHandler;
+import com.ctd.demo.chat.ChatLivePresence;
 import com.ctd.demo.user.AppUser;
 import com.ctd.demo.user.UserRepository;
 import jakarta.servlet.http.HttpSession;
@@ -26,7 +27,7 @@ class ChatWebSocketHandlerTests {
         var users = mock(UserRepository.class);
         var env = new MockEnvironment();
         env.setActiveProfiles("test");
-        var handler = new ChatWebSocketHandler(registry, users, mock(ObjectProvider.class), env);
+        var handler = new ChatWebSocketHandler(registry, users, mock(ObjectProvider.class), env, mock(ChatLivePresence.class));
         var http = mock(HttpSession.class);
         when(http.getId()).thenReturn("http");
         when(http.getMaxInactiveInterval()).thenReturn(1);
@@ -49,7 +50,7 @@ class ChatWebSocketHandlerTests {
         when(users.findByUsername("alice")).thenReturn(Optional.of(new AppUser("alice", "Alice", "unused")));
         var env = new MockEnvironment();
         env.setActiveProfiles("test");
-        var handler = new ChatWebSocketHandler(registry, users, mock(ObjectProvider.class), env);
+        var handler = new ChatWebSocketHandler(registry, users, mock(ObjectProvider.class), env, mock(ChatLivePresence.class));
         var http = mock(HttpSession.class);
         when(http.getId()).thenReturn("http");
         var auth = UsernamePasswordAuthenticationToken.authenticated("alice", null, java.util.List.of());
@@ -83,7 +84,7 @@ class ChatWebSocketHandlerTests {
         var users = mock(UserRepository.class);
         var env = new MockEnvironment();
         env.setActiveProfiles("test");
-        var handler = new ChatWebSocketHandler(registry, users, mock(ObjectProvider.class), env);
+        var handler = new ChatWebSocketHandler(registry, users, mock(ObjectProvider.class), env, mock(ChatLivePresence.class));
         var alice = socket("alice", registry, users);
         var bob = socket("bob", registry, users);
         handler.afterConnectionEstablished(alice);

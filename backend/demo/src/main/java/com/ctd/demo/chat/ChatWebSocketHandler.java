@@ -7,6 +7,7 @@ import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,6 +30,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     public static final String HTTP_SESSION = "chat.httpSession";
     /** When the socket's login was last checked against the session store and the account. */
     private static final String VALIDATED_AT = "chat.validatedAt";
+    private static final String USER_ID = "chat.userId";
+    private static final String LISTENING_AT = "chat.listeningAt";
     /** Hints within this long of a full check skip it. The heartbeat always checks fully, so revocation
      *  still closes sockets within one heartbeat, and a hint ("refresh", "typing") carries no data. */
     private static final long HINT_RECHECK_MILLIS = 10_000;
@@ -44,13 +47,15 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final UserRepository users;
     private final ObjectProvider<SessionRepository<?>> repositories;
     private final Environment environment;
+    private final ChatLivePresence presence;
 
     public ChatWebSocketHandler(SessionRegistry registry, UserRepository users,
-            ObjectProvider<SessionRepository<?>> repositories, Environment environment) {
+            ObjectProvider<SessionRepository<?>> repositories, Environment environment, ChatLivePresence presence) {
         this.registry = registry;
         this.users = users;
         this.repositories = repositories;
         this.environment = environment;
+        this.presence = presence;
     }
 
     @Override
@@ -107,13 +112,16 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             }
             // Five minutes without real use ends the session even while the socket and polling keep it open.
             if (lastActivity instanceof Long last && System.currentTimeMillis() - last >= idle.toMillis()) return false;
-            boolean valid = context != null && context.getAuthentication() != null
+            boolean authenticated = context != null && context.getAuthentication() != null
                     && context.getAuthentication().isAuthenticated()
-                    && username.equals(context.getAuthentication().getName())
-                    && users.findByUsername(username).filter(u -> u.isEnabled()
-                            && CredentialStamp.matches(stamp, u.getPasswordHash())).isPresent();
-            if (valid) socket.getAttributes().put(VALIDATED_AT, System.currentTimeMillis());
-            return valid;
+                    && username.equals(context.getAuthentication().getName());
+            if (!authenticated) return false;
+            var account = users.findByUsername(username)
+                    .filter(user -> user.isEnabled() && CredentialStamp.matches(stamp, user.getPasswordHash()));
+            if (account.isEmpty()) return false;
+            socket.getAttributes().put(USER_ID, account.get().getId());
+            socket.getAttributes().put(VALIDATED_AT, System.currentTimeMillis());
+            return true;
         } catch (RuntimeException exception) {
             // Redis/database outage or an invalidated servlet session fails closed.
             return false;
@@ -168,18 +176,47 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     /** Drops a socket from both indexes; the stored decorator is found by ID, since Spring passes the raw session. */
     private void forget(WebSocketSession session) {
-        var stored = sockets.remove(session.getId());
+        var stored = sockets.get(session.getId());
         if (stored == null || stored.getPrincipal() == null) return;
-        byUser.computeIfPresent(stored.getPrincipal().getName(), (ignored, set) -> {
-            set.remove(stored);
-            return set.isEmpty() ? null : set;
-        });
+        synchronized (stored) {
+            if (!sockets.remove(session.getId(), stored)) return;
+            byUser.computeIfPresent(stored.getPrincipal().getName(), (ignored, set) -> {
+                set.remove(stored);
+                return set.isEmpty() ? null : set;
+            });
+            if (stored.getAttributes().containsKey(LISTENING_AT)
+                    && stored.getAttributes().get(USER_ID) instanceof UUID user) {
+                try {
+                    presence.disconnect(stored.getId(), user);
+                } catch (RuntimeException exception) {
+                    // The lease expires even if cleanup cannot reach the database.
+                }
+            }
+        }
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
-        // No client commands/subscriptions: messages are sent through the CSRF-protected REST endpoint.
-        close(session, CloseStatus.POLICY_VIOLATION);
+        if (!"listening".equals(message.getPayload())) {
+            close(session, CloseStatus.POLICY_VIOLATION);
+            return;
+        }
+        var stored = sockets.get(session.getId());
+        if (stored == null) return;
+        synchronized (stored) {
+            if (sockets.get(session.getId()) != stored) return;
+            long now = System.currentTimeMillis();
+            long last = stored.getAttributes().get(LISTENING_AT) instanceof Long at ? at : 0;
+            if (now - last < HINT_RECHECK_MILLIS) return;
+            if (!valid(stored)) {
+                close(stored, CloseStatus.POLICY_VIOLATION);
+                return;
+            }
+            if (stored.getAttributes().get(USER_ID) instanceof UUID user) {
+                presence.acknowledge(stored.getId(), user, now, now - last >= ChatLivePresence.LEASE_MILLIS);
+                stored.getAttributes().put(LISTENING_AT, now);
+            }
+        }
     }
 
     @Override

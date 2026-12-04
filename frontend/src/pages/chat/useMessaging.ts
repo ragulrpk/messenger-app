@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { randomUuid } from "../../services/randomUuid.js";
 import {
   createGroup,
   clearChat,
@@ -99,6 +100,7 @@ function saved(value: ConversationSummary) {
     unread: value.unread,
     // Groups have no single other person, so no status or note.
     status: value.targetStatus ?? undefined,
+    online: value.targetOnline === true,
     note: value.targetNote ?? undefined,
     deliveredSequence: value.targetDeliveredSequence,
     readSequence: value.targetReadSequence,
@@ -151,6 +153,7 @@ export default function useMessaging(
   const listBusy = useRef(false);
   // While live hints arrive, polling is only a slow safety net.
   const live = useRef(false);
+  const [connected, setConnected] = useState(false);
   const lastListRefresh = useRef(0);
   const listQueued = useRef(false);
   const refreshHistory = useRef<(() => void) | null>(null);
@@ -362,6 +365,7 @@ export default function useMessaging(
       receiveTyping,
       (value) => {
         live.current = value;
+        setConnected(value);
         notificationLive.current?.(value);
       },
     );
@@ -717,7 +721,7 @@ export default function useMessaging(
     if (alive.current) replaceMessage(id, message);
   }
   async function forward(messageId: string, targetId: string) {
-    await forwardMessage(messageId, targetId, crypto.randomUUID());
+    await forwardMessage(messageId, targetId, randomUuid());
     if (alive.current) void refreshList();
   }
   // Send a message, or files as one message, with a stable retry ID and update
@@ -730,16 +734,16 @@ export default function useMessaging(
   ) {
     if (sendingIds.current.has(id)) return false;
     sendingIds.current.add(id);
-    const attempt = attempts.current[id];
-    if (
-      attempt?.text !== text ||
-      attempt.files.length !== files.length ||
-      attempt.files.some((f, index) => f !== files[index])
-    )
-      attempts.current[id] = { text, files, clientId: crypto.randomUUID() };
     setSending((previous) => ({ ...previous, [id]: true }));
     setSendErrors((previous) => ({ ...previous, [id]: "" }));
     try {
+      const attempt = attempts.current[id];
+      if (
+        attempt?.text !== text ||
+        attempt.files.length !== files.length ||
+        attempt.files.some((f, index) => f !== files[index])
+      )
+        attempts.current[id] = { text, files, clientId: randomUuid() };
       const { clientId } = attempts.current[id];
       const message = files.length
         ? await sendFiles(id, clientId, files, text, replyToId)
@@ -779,6 +783,7 @@ export default function useMessaging(
     }
   }
   return {
+    connected,
     readVisible,
     isTyping,
     updateTyping,

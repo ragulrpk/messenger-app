@@ -112,14 +112,22 @@ test("a temporary password continues with a new password", async () => {
     await input("confirmPassword", "short");
     await submit("newPassword");
     assert.equal(requests.length, 1);
-    assert.match(document.body.textContent, /at least 12 characters/i);
-    await input("newPassword", "ChosenPassword!1234");
-    await input("confirmPassword", "ChosenPassword!1234");
+    assert.match(document.body.textContent, /at least 8 characters/i);
+    await input("newPassword", "Chosen!8");
+    await input("confirmPassword", "Chosen!8");
+    const newPassword = document.getElementById("newPassword");
+    const show = document.querySelector('[aria-label="Show new password"]');
+    assert.equal(newPassword.type, "password");
+    await act(async () => show.click());
+    assert.equal(newPassword.type, "text");
+    assert.equal(document.getElementById("confirmPassword").type, "password");
+    await act(async () => show.click());
+    assert.equal(newPassword.type, "password");
     await submit("newPassword");
     assert.match(requests[1][0], /\/users\/login\/verify$/);
     assert.deepEqual(requests[1][1], {
-      newPassword: "ChosenPassword!1234",
-      confirmPassword: "ChosenPassword!1234",
+      newPassword: "Chosen!8",
+      confirmPassword: "Chosen!8",
     });
     assert.equal(signedIn[0].username, "tn100");
     assert.equal(document.body.textContent, "CHAT");

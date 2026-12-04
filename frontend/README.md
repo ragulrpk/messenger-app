@@ -28,7 +28,7 @@ For forgotten passwords, login offers administrator-assisted recovery instructio
 
 ## Authentication and profile
 
-As of 2026-09-23, Settings → **Change password** opens the form on `/profile#password`. Supply the current password, a different new password (at least 12 characters, at most 72 UTF-8 bytes), and confirmation. Success signs out all older sessions and prompts a fresh login. This is not a forgotten-password recovery flow.
+As of 2026-09-23, Settings → **Change password** opens the form on `/profile#password`. Supply the current password, a different new password (at least 8 characters, at most 72 UTF-8 bytes), and confirmation. Success signs out all older sessions and prompts a fresh login. This is not a forgotten-password recovery flow.
 
 The frontend fetches CSRF tokens for login, logout, conversation creation, and message sending, and includes cookies on all requests. Passwords and session tokens are not persisted in browser storage. Protected routes restore authentication through `/me`; focus, visibility, cross-tab account changes, and unauthorized chat responses recheck the server session. A failed logout keeps the session visible for retry.
 

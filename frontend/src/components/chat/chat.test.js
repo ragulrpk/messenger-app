@@ -175,8 +175,10 @@ test("empty lists produce both empty sections", () => {
   assert.deepEqual(sections([]), { pinned: [], recent: [] });
 });
 
-test("persistent chat: directory, failed send, safe retry, catch-up, pagination and account isolation", async () => {
-  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+test("persistent chat: directory, failed send, safe retry, catch-up, pagination and account isolation", async (t) => {
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://192.0.2.1/" });
+  const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+  t.mock.getter(globalThis, "crypto", () => ({ getRandomValues }));
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -196,6 +198,7 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
   // 2026-09-23: Simulate server hints to prove UI refreshes without waiting for a polling tick.
   const liveSockets = [];
   class LiveSocket {
+    static OPEN = 1;
     static CLOSED = 3;
     readyState = 1;
     constructor() {
@@ -207,6 +210,7 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
     receive(data) {
       this.onmessage?.({ data });
     }
+    send() {}
   }
   window.WebSocket = LiveSocket;
   const originalFetch = globalThis.fetch;
@@ -240,6 +244,7 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
   const presenceRequests = [];
   let saved = { pinned: false, muted: false, hidden: false, unread: 0 };
   let messages = [];
+  let targetOnline = true;
   const conversation = () => ({
     id: "12345678-1234-1234-1234-123456789abc",
     targetId: "bob",
@@ -251,6 +256,7 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
         : null,
     ...saved,
     targetStatus: "meeting",
+    targetOnline,
     targetNote: "Back at 3",
     ...receipts,
   });
@@ -543,6 +549,7 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
       lastSendBody = body;
       sendCount++;
       sentIds.push(body.clientId);
+      assert.match(body.clientId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       assert.equal(options.headers["X-CSRF-TOKEN"], "token");
       let message = messages.find((m) => m.clientId === body.clientId);
       if (!message) {
@@ -828,9 +835,17 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
     );
     assert.equal(
       document.querySelector(".conversation-header small").textContent,
-      "In a meeting · Back at 3",
-      "the other person's saved status and note are shown",
+      "Online · In a meeting · Back at 3",
+      "live presence is shown alongside the other person's saved status and note",
     );
+    assert.ok(document.querySelector(".conversation-header .presence.online"));
+    targetOnline = false;
+    await act(async () => {
+      liveSockets.at(-1).receive("refresh");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.ok(document.querySelector(".conversation-header .presence.offline"));
+    assert.ok(document.querySelector(".conversation-header .offline-avatar"));
     assert.equal(document.getElementById("my-status").value, "busy");
     await act(async () => {
       const select = document.getElementById("my-status");
@@ -933,6 +948,19 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
     assert.match(
       document.querySelector(".pending-attachments").textContent,
       /report\.pdf/,
+    );
+    document.getElementById("chat-draft").focus();
+    const tap = new dom.window.MouseEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+    });
+    document
+      .querySelector('[aria-label="Send message"] svg')
+      .dispatchEvent(tap);
+    assert.equal(
+      tap.defaultPrevented,
+      true,
+      "tapping Send preserves draft focus",
     );
     await click('[aria-label="Send message"]');
     assert.equal(uploads.length, 1, "a file can be sent without a caption");

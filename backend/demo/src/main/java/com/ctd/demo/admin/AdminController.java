@@ -26,6 +26,10 @@ public class AdminController {
 
     public record EnabledRequest(@NotNull Boolean enabled) { }
     public record AdministratorRequest(@NotNull Boolean administrator) { }
+    public record PasswordResetRequest(String newPassword) {
+        @Override
+        public String toString() { return "PasswordResetRequest[REDACTED]"; }
+    }
     public record MembersRequest(List<UUID> userIds) { }
     public record RoleRequest(String role) { }
     public record NameRequest(String name) { }
@@ -68,8 +72,9 @@ public class AdminController {
         return admin.signOut(auth.getName(), request.getSession(false), id);
     }
     @PostMapping("/people/{id}/password-reset")
-    public AdminService.Person passwordReset(Authentication auth, HttpServletRequest request, @PathVariable UUID id) {
-        return admin.requirePasswordReset(auth.getName(), request.getSession(false), id);
+    public AdminService.Person passwordReset(Authentication auth, HttpServletRequest request, @PathVariable UUID id,
+            @RequestBody PasswordResetRequest body) {
+        return admin.resetPassword(auth.getName(), request.getSession(false), id, body.newPassword());
     }
     /** Adds people from a CSV file (no password column); returns how many were added and which lines were skipped. */
     @PostMapping(path = "/people/bulk", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

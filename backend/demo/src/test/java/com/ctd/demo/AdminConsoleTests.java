@@ -148,13 +148,29 @@ class AdminConsoleTests {
                 .andExpect(status().isUnauthorized());
         send(admin, API + "/people/" + member + "/enabled", "{\"enabled\":true}").andExpect(status().isOk());
         session = employee("member", PASSWORD);
-        // A required reset leaves a password nobody knows; the employee uses Forgot password.
-        send(admin, API + "/people/" + member + "/password-reset", "{}").andExpect(jsonPath("$.mustChangePassword").value(true));
+        db.update("UPDATE app_users SET email=NULL WHERE id=?", member);
+        String resetPath = API + "/people/" + member + "/password-reset";
+        send(session, resetPath, "{\"newPassword\":\"Reset!88\"}").andExpect(status().isForbidden());
+        send(admin, resetPath, "{\"newPassword\":\"Short!7\"}").andExpect(status().isBadRequest());
+        send(admin, resetPath, "{\"newPassword\":\"Reset!88\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mustChangePassword").value(true))
+                .andExpect(jsonPath("$.temporaryPassword").doesNotExist());
         read(session, "/api/v1/users/me").andExpect(status().isUnauthorized());
         send(new MockHttpSession(), "/api/v1/users/login", "{\"username\":\"member\",\"password\":\"" + PASSWORD + "\"}")
                 .andExpect(status().isUnauthorized());
         send(admin, API + "/people/" + boss + "/enabled", "{\"enabled\":false}").andExpect(status().isBadRequest());
         read(admin, API + "/people/" + member).andExpect(jsonPath("$.signIns[0].outcome").value("WRONG_PASSWORD"));
+        var temporarySession = new MockHttpSession();
+        send(temporarySession, "/api/v1/users/login", "{\"username\":\"member\",\"password\":\"Reset!88\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PASSWORD_CHANGE_REQUIRED"));
+        send(admin, resetPath, "{\"newPassword\":\"Next!888\"}").andExpect(status().isOk());
+        var replacement = "{\"newPassword\":\"Chosen!8\",\"confirmPassword\":\"Chosen!8\"}";
+        send(temporarySession, "/api/v1/users/login/verify", replacement)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("NO_PENDING_SIGN_IN"));
+        var nextSession = new MockHttpSession();
+        send(nextSession, "/api/v1/users/login", "{\"username\":\"member\",\"password\":\"Next!888\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PASSWORD_CHANGE_REQUIRED"));
+        send(nextSession, "/api/v1/users/login/verify", replacement).andExpect(status().isOk());
     }
 
     @Test void administratorsNeedAnEmailAndOneAlwaysRemains() throws Exception {

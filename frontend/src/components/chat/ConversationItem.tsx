@@ -25,7 +25,11 @@ export default function ConversationItem({
         aria-current={selectedId === c.id ? "true" : undefined}
         onClick={() => onSelect(c.id)}
       >
-        <Avatar name={c.name} group={c.type === "GROUP"} status={c.status} />
+        <Avatar
+          name={c.name}
+          group={c.type === "GROUP"}
+          online={c.type === "DIRECT" ? Boolean(c.online) : undefined}
+        />
         <span className="conversation-copy">
           <span className="conversation-title">
             <strong title={c.name}>{c.name}</strong>

@@ -89,6 +89,7 @@ public class ChatRepository {
                 rs.getBoolean("pinned"), rs.getBoolean("muted"), rs.getBoolean("hidden"),
                 rs.getBoolean("marked_unread") ? Math.max(1, unread) : unread,
                 target == null ? null : rs.getString("target_status"), target == null ? null : rs.getString("target_note"),
+                rs.getBoolean("target_online"),
                 rs.getLong("target_read"), rs.getLong("target_delivered"),
                 rs.getString("type"), rs.getString("role"), rs.getInt("member_count"), rs.getBoolean("admins_only"), rs.getLong("history_from_sequence"),
                 rs.getTimestamp("archived_at") != null);
@@ -104,6 +105,8 @@ public class ChatRepository {
     private static final String CONVERSATIONS = "SELECT c.id,c.updated_at,c.type,c.admins_only,c.archived_at,mine.role,mine.history_from_sequence,target.id AS target_id," +
             "COALESCE(c.name,target.display_name) AS display_name," +
             "COALESCE(presence.status,'online') AS target_status,COALESCE(presence.note,'') AS target_note,mine.pinned,mine.muted,mine.hidden,mine.marked_unread," +
+            "EXISTS (SELECT 1 FROM chat_live_presence live WHERE live.user_id=target.id AND target.enabled=true " +
+            "AND live.expires_at>CURRENT_TIMESTAMP) AS target_online," +
             othersLowest("last_read_sequence") + " AS target_read," + othersLowest("last_delivered_sequence") + " AS target_delivered," +
             "c.member_count," +
             "(SELECT count(*) FROM chat_messages unseen WHERE unseen.conversation_id=c.id " +

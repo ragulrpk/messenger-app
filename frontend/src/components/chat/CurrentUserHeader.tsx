@@ -8,13 +8,12 @@ export default function CurrentUserHeader({ user }: { user: User }) {
       <Avatar
         name={user.name}
         online={user.online}
-        status={user.status}
         url={user.avatarUrl}
       />
       <div className="truncate">
         <strong title={user.name}>{user.name}</strong>
         <small>
-          {statusLabels[user.status ?? (user.online ? "online" : "offline")]} ·
+          {statusLabels[user.online ? "online" : "offline"]} ·
           Your workspace
         </small>
         {user.note && (

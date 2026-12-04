@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import useLogin from "./useLogin";
 import { useAuth } from "../../context/useAuth";
@@ -12,20 +13,37 @@ export function Field({
   error,
   type = "text",
   autoComplete,
+  revealLabel,
   ...input
 }) {
+  const [visible, setVisible] = useState(false);
+  const field = (
+    <input
+      id={id}
+      name={id}
+      type={visible ? "text" : type}
+      autoComplete={autoComplete}
+      aria-invalid={Boolean(error)}
+      aria-describedby={error ? `${id}-error` : undefined}
+      {...input}
+    />
+  );
   return (
     <div className="signin-field">
       <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        name={id}
-        type={type}
-        autoComplete={autoComplete}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${id}-error` : undefined}
-        {...input}
-      />
+      {revealLabel ? (
+        <div className="signin-password">
+          {field}
+          <button
+            type="button"
+            aria-controls={id}
+            aria-label={`${visible ? "Hide" : "Show"} ${revealLabel}`}
+            onClick={() => setVisible((previous) => !previous)}
+          >
+            {visible ? "Hide" : "Show"}
+          </button>
+        </div>
+      ) : field}
       {error && (
         <p className="signin-field-error" id={`${id}-error`} role="alert">
           {error}
@@ -177,8 +195,9 @@ export default function Login({ admin = false }) {
           </p>
           <Field
             id="newPassword"
-            label="New password (at least 12 characters)"
+            label="New password (at least 8 characters)"
             type="password"
+            revealLabel="new password"
             autoComplete="new-password"
             maxLength={72}
             value={form.passwords.newPassword}
@@ -190,6 +209,7 @@ export default function Login({ admin = false }) {
             id="confirmPassword"
             label="Confirm new password"
             type="password"
+            revealLabel="password confirmation"
             autoComplete="new-password"
             maxLength={72}
             value={form.passwords.confirmPassword}

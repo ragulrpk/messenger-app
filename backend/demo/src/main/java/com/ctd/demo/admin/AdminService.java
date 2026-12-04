@@ -2,6 +2,8 @@ package com.ctd.demo.admin;
 
 import com.ctd.demo.auth.CredentialStamp;
 import com.ctd.demo.auth.LoginOrchestrationService;
+import com.ctd.demo.auth.PasswordChangeRejected;
+import com.ctd.demo.auth.PasswordChangeService;
 import com.ctd.demo.auth.SessionRevocationService;
 import com.ctd.demo.auth.SignInEvents;
 import com.ctd.demo.chat.ChatChanged;
@@ -187,13 +189,15 @@ public class AdminService {
         return view(account);
     }
 
-    /** Replaces the password with one nobody knows and signs the person out: they set a new one with
-     *  "Forgot password", which sends a code to their own email. */
+    /** Sets a temporary password for the administrator to hand over directly. */
     @Transactional
-    public Person requirePasswordReset(String username, HttpSession session, UUID id) {
+    public Person resetPassword(String username, HttpSession session, UUID id, String newPassword) {
         var admin = administrator(username, session);
         var account = other(admin, id, "Use Change password for your own account.");
-        account.issueTemporaryPassword(encoder.encode(temporaryPassword() + temporaryPassword()), Instant.now());
+        PasswordChangeService.validateNewPassword(newPassword);
+        if (encoder.matches(newPassword, account.getPasswordHash()))
+            throw new PasswordChangeRejected("newPassword", "Choose a different temporary password.");
+        account.issueTemporaryPassword(encoder.encode(newPassword), Instant.now());
         sessions.revokeAll(account.getUsername());
         audit(admin, account, "PASSWORD_RESET_REQUIRED", null);
         return view(account);

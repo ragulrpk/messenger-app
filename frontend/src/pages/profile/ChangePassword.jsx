@@ -69,7 +69,7 @@ export default function ChangePassword() {
         aria-busy={pending}
       >
         <p id="password-help">
-          Use at least 12 characters, up to 72 UTF-8 bytes. Changing your
+          Use at least 8 characters, up to 72 UTF-8 bytes. Changing your
           password signs you out on all devices.
         </p>
         {Object.entries({

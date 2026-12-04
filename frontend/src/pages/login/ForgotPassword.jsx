@@ -122,8 +122,9 @@ export default function ForgotPassword() {
         >
           <Field
             id="newPassword"
-            label="New password (at least 12 characters)"
+            label="New password (at least 8 characters)"
             type="password"
+            revealLabel="new password"
             autoComplete="new-password"
             maxLength={72}
             value={values.newPassword}
@@ -135,6 +136,7 @@ export default function ForgotPassword() {
             id="confirmPassword"
             label="Confirm new password"
             type="password"
+            revealLabel="password confirmation"
             autoComplete="new-password"
             maxLength={72}
             value={values.confirmPassword}

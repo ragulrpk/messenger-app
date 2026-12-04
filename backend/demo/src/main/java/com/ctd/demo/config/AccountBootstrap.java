@@ -42,9 +42,9 @@ public class AccountBootstrap implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments args) {
         if (username.isBlank() && password.isBlank()) return;
-        if (!username.matches("[a-z0-9._-]{3,64}") || password.length() < 12
+        if (!username.matches("[a-z0-9._-]{3,64}") || password.length() < 8
                 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new IllegalStateException("Set a 3-64 character bootstrap username and a 12-character minimum password (72 UTF-8 bytes maximum).");
+            throw new IllegalStateException("Set a 3-64 character bootstrap username and a 8-character minimum password (72 UTF-8 bytes maximum).");
         }
         var existing = users.findByUsername(username);
         if (existing.isPresent()) {

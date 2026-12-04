@@ -86,6 +86,10 @@ test("administrators manage people and groups, and temporary passwords are shown
       people[2] = { ...people[2], enabled: body.enabled };
       return json(people[2]);
     }
+    if (path === "/api/v1/admin/people/clerk1/password-reset") {
+      people[2] = { ...people[2], mustChangePassword: true };
+      return json(people[2]);
+    }
     if (path === "/api/v1/admin/groups" && options.method !== "POST")
       return json({ items: [], hasMore: false });
     if (path === "/api/v1/admin/groups")
@@ -182,6 +186,16 @@ test("administrators manage people and groups, and temporary passwords are shown
     // Details show sign-in history; disabling asks first.
     await click("Open Bala (clerk1)");
     assert.match(text(), /wrong password from 10\.0\.0\.5/);
+    await click("Reset password");
+    await input("admin-reset-password", "Reset!88");
+    const resetInput = document.getElementById("admin-reset-password");
+    assert.equal(resetInput.type, "password");
+    await act(async () => resetInput.form.querySelector("input[type=checkbox]").click());
+    assert.equal(resetInput.type, "text");
+    await submit("admin-reset-password");
+    assert.deepEqual(sent.at(-1), ["/people/clerk1/password-reset", { newPassword: "Reset!88" }]);
+    assert.equal(document.getElementById("admin-reset-password"), null);
+    assert.match(text(), /Password reset for Bala/);
     await click("Disable account");
     assert.match(prompts.at(-1), /signed out everywhere/);
     assert.deepEqual(sent.at(-1), [

@@ -16,7 +16,7 @@ placeholders before startup. Editing database credentials does not change a
 password in an existing PostgreSQL volume. Never commit real environment files.
 
 For the first administrator, supply `BOOTSTRAP_USERNAME`, `BOOTSTRAP_PASSWORD`
-(at least 12 characters) and `BOOTSTRAP_EMAIL`. Remove the bootstrap password
+(at least 8 characters) and `BOOTSTRAP_EMAIL`. Remove the bootstrap password
 after provisioning. Existing passwords are preserved. Local profiles use servlet
 sessions without Redis; production and the two-backend cluster use shared Redis.
 

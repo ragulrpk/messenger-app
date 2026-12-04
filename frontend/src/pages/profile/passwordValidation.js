@@ -7,8 +7,8 @@ export function validatePasswordChange(values) {
     else if (new TextEncoder().encode(value).length > 72)
       errors[field] = "Password must be 72 UTF-8 bytes or fewer.";
   }
-  if (!errors.newPassword && values.newPassword.length < 12)
-    errors.newPassword = "Use at least 12 characters.";
+  if (!errors.newPassword && values.newPassword.length < 8)
+    errors.newPassword = "Use at least 8 characters.";
   if (!errors.newPassword && values.newPassword === values.currentPassword)
     errors.newPassword = "Choose a different new password.";
   if (!values.confirmPassword || values.newPassword !== values.confirmPassword)
