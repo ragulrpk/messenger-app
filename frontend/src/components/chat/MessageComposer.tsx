@@ -296,7 +296,8 @@ export default function MessageComposer({
           type="submit"
           onPointerDown={(event) => {
             // Keep the mobile keyboard from moving the button before the tap submits.
-            if (document.activeElement === input.current) event.preventDefault();
+            if (document.activeElement === input.current)
+              event.preventDefault();
           }}
           aria-label={error ? "Retry send" : "Send message"}
           title={error ? "Retry send" : "Send message"}

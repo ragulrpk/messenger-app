@@ -43,7 +43,9 @@ export function Field({
             {visible ? "Hide" : "Show"}
           </button>
         </div>
-      ) : field}
+      ) : (
+        field
+      )}
       {error && (
         <p className="signin-field-error" id={`${id}-error`} role="alert">
           {error}

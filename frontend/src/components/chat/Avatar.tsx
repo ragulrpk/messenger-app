@@ -12,7 +12,9 @@ export default function Avatar({
   url?: string;
 }) {
   return (
-    <span className={`chat-avatar${group ? " group-avatar" : ""}${online === false ? " offline-avatar" : ""}`}>
+    <span
+      className={`chat-avatar${group ? " group-avatar" : ""}${online === false ? " offline-avatar" : ""}`}
+    >
       {url ? (
         <img src={url} alt="" />
       ) : group ? (

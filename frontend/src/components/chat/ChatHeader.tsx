@@ -34,7 +34,8 @@ export default function ChatHeader({
       ]
     : [
         statusLabels[c.online ? "online" : "offline"],
-        (c.status === "meeting" || c.status === "busy") && statusLabels[c.status],
+        (c.status === "meeting" || c.status === "busy") &&
+          statusLabels[c.status],
         c.note,
         c.muted && "Muted",
       ];
@@ -47,7 +48,11 @@ export default function ChatHeader({
       >
         ←
       </button>
-      <Avatar name={c.name} group={group} online={group ? undefined : Boolean(c.online)} />
+      <Avatar
+        name={c.name}
+        group={group}
+        online={group ? undefined : Boolean(c.online)}
+      />
       <div className="header-name">
         <div className="header-title">
           <h1 title={c.name}>

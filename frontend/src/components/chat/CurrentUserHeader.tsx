@@ -5,16 +5,11 @@ import type { User } from "../../types/chat";
 export default function CurrentUserHeader({ user }: { user: User }) {
   return (
     <header className="current-user">
-      <Avatar
-        name={user.name}
-        online={user.online}
-        url={user.avatarUrl}
-      />
+      <Avatar name={user.name} online={user.online} url={user.avatarUrl} />
       <div className="truncate">
         <strong title={user.name}>{user.name}</strong>
         <small>
-          {statusLabels[user.online ? "online" : "offline"]} ·
-          Your workspace
+          {statusLabels[user.online ? "online" : "offline"]} · Your workspace
         </small>
         {user.note && (
           <p className="current-user-note" title={user.note}>

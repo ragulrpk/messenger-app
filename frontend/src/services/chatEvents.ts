@@ -47,7 +47,8 @@ export function connectChatEvents(
         if (stopped || socket !== current) return;
         armWatchdog();
         if (event.data === "ready" || event.data === "heartbeat") {
-          if (current.readyState === window.WebSocket.OPEN) current.send("listening");
+          if (current.readyState === window.WebSocket.OPEN)
+            current.send("listening");
         }
         if (event.data === "ready") {
           attempt = 0;

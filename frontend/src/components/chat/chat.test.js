@@ -177,7 +177,9 @@ test("empty lists produce both empty sections", () => {
 
 test("persistent chat: directory, failed send, safe retry, catch-up, pagination and account isolation", async (t) => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://192.0.2.1/" });
-  const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+  const getRandomValues = globalThis.crypto.getRandomValues.bind(
+    globalThis.crypto,
+  );
   t.mock.getter(globalThis, "crypto", () => ({ getRandomValues }));
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
@@ -549,7 +551,10 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
       lastSendBody = body;
       sendCount++;
       sentIds.push(body.clientId);
-      assert.match(body.clientId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      assert.match(
+        body.clientId,
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
       assert.equal(options.headers["X-CSRF-TOKEN"], "token");
       let message = messages.find((m) => m.clientId === body.clientId);
       if (!message) {

@@ -367,7 +367,11 @@ export default function AdminPeople({ self }) {
                 <button type="submit" disabled={pending}>
                   Save temporary password
                 </button>
-                <button type="button" disabled={pending} onClick={() => setReset(null)}>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setReset(null)}
+                >
                   Cancel
                 </button>
               </div>

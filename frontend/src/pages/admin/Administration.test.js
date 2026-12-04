@@ -190,10 +190,15 @@ test("administrators manage people and groups, and temporary passwords are shown
     await input("admin-reset-password", "Reset!88");
     const resetInput = document.getElementById("admin-reset-password");
     assert.equal(resetInput.type, "password");
-    await act(async () => resetInput.form.querySelector("input[type=checkbox]").click());
+    await act(async () =>
+      resetInput.form.querySelector("input[type=checkbox]").click(),
+    );
     assert.equal(resetInput.type, "text");
     await submit("admin-reset-password");
-    assert.deepEqual(sent.at(-1), ["/people/clerk1/password-reset", { newPassword: "Reset!88" }]);
+    assert.deepEqual(sent.at(-1), [
+      "/people/clerk1/password-reset",
+      { newPassword: "Reset!88" },
+    ]);
     assert.equal(document.getElementById("admin-reset-password"), null);
     assert.match(text(), /Password reset for Bala/);
     await click("Disable account");
