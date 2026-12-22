@@ -22,6 +22,8 @@ public class AppUser {
     private Instant createdAt;
     @Column(nullable = false)
     private boolean administrator;
+    @Column(nullable = false)
+    private boolean investigator;
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword;
     @Column(name = "password_reset_at")
@@ -56,6 +58,7 @@ public class AppUser {
     public String getUsername() { return username; }
     /** Whether this account may administer accounts; granted and revoked by other administrators. */
     public boolean isAdministrator() { return administrator; }
+    public boolean isInvestigator() { return investigator; }
     public void setAdministrator(boolean administrator) { this.administrator = administrator; }
     /** Returns the name shown to other users. */
     public String getDisplayName() { return displayName; }

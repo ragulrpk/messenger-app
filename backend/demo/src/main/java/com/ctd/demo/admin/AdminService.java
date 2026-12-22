@@ -112,9 +112,9 @@ public class AdminService {
         try {
             gpf = blank(body.gpfNumber()) ? null : EmployeeFields.gpf(body.gpfNumber());
             loginId = gpf != null ? gpf.toLowerCase(Locale.ROOT) : EmployeeFields.username(body.username());
-            name = EmployeeFields.name(body.name());
+            name = EmployeeFields.nameEntry(body.name());
             email = EmployeeFields.email(body.email());
-            mobile = EmployeeFields.mobile(body.mobile());
+            mobile = EmployeeFields.mobileEntry(body.mobile());
             cadre = EmployeeFields.cadre(body.cadre());
         } catch (IllegalArgumentException exception) {
             throw invalid(exception);
@@ -138,9 +138,9 @@ public class AdminService {
         var account = users.lockById(id).orElseThrow(AdminService::notFound);
         String name, email, mobile, cadre;
         try {
-            name = EmployeeFields.name(body.name());
+            name = EmployeeFields.nameEntry(body.name());
             email = EmployeeFields.email(body.email());
-            mobile = EmployeeFields.mobile(body.mobile());
+            mobile = EmployeeFields.mobileEntry(body.mobile());
             cadre = EmployeeFields.cadre(body.cadre());
         } catch (IllegalArgumentException exception) {
             throw invalid(exception);
@@ -194,6 +194,9 @@ public class AdminService {
     public Person resetPassword(String username, HttpSession session, UUID id, String newPassword) {
         var admin = administrator(username, session);
         var account = other(admin, id, "Use Change password for your own account.");
+        if (account.isInvestigator())
+            throw new AdminRejected(HttpStatus.FORBIDDEN, "INVESTIGATOR_RESET_RESTRICTED",
+                    "An investigator must change their password from their own account or contact the database operator.");
         PasswordChangeService.validateNewPassword(newPassword);
         if (encoder.matches(newPassword, account.getPasswordHash()))
             throw new PasswordChangeRejected("newPassword", "Choose a different temporary password.");
@@ -247,7 +250,7 @@ public class AdminService {
         var others = new LinkedHashSet<>(members);
         others.remove(owner);
         UUID id = UUID.randomUUID();
-        chats.createGroup(id, name, owner, others, body.adminsOnly(), Instant.now());
+        chats.createGroup(id, name, admin.getId(), owner, others, body.adminsOnly(), Instant.now());
         for (UUID person : admins) chats.setRole(id, person, "admin");
         changed(id, null);
         audit(admin, null, "GROUP_CREATED", name);
@@ -280,7 +283,7 @@ public class AdminService {
         String removed = memberUsername(id, member);
         chats.removeMember(id, member, Instant.now());
         chats.refreshMemberCount(id);
-        if (chats.countAdmins(id) == 0) chats.findEarliestMember(id).ifPresent(next -> chats.setRole(id, next, "admin"));
+        if (chats.countAdmins(id) == 0) chats.findRandomMember(id).ifPresent(next -> chats.setRole(id, next, "admin"));
         changed(id, removed);
         audit(admin, users.findById(member).orElse(null), "GROUP_MEMBER_REMOVED", group.name());
         return detail(id);
@@ -355,7 +358,7 @@ public class AdminService {
 
     /** An enabled administrator, whose session is bound to their current password and came through the
      *  administrator sign-in (password and emailed code). */
-    private AppUser administrator(String username, HttpSession session) {
+    AppUser administrator(String username, HttpSession session) {
         var admin = users.findByUsername(username).filter(u -> u.isEnabled() && u.isAdministrator())
                 .orElseThrow(() -> new AdminRejected(HttpStatus.FORBIDDEN, "NOT_ADMINISTRATOR", "Administrator access is required."));
         if (session == null || !CredentialStamp.matches(session.getAttribute(CredentialStamp.ATTRIBUTE), admin.getPasswordHash()))
@@ -420,7 +423,7 @@ public class AdminService {
         events.publishEvent(new ChatChanged(List.copyOf(audience)));
     }
 
-    private void audit(AppUser actor, AppUser target, String action, String detail) {
+    void audit(AppUser actor, AppUser target, String action, String detail) {
         db.update("INSERT INTO account_audit(id,occurred_at,actor_id,target_id,action,detail) VALUES (?,?,?,?,?,?)",
                 UUID.randomUUID(), Timestamp.from(Instant.now()), actor.getId(), target == null ? null : target.getId(),
                 action, detail == null || detail.length() <= 200 ? detail : detail.substring(0, 200));
@@ -463,6 +466,9 @@ public class AdminService {
     static String temporaryPassword() {
         var password = new StringBuilder();
         for (int i = 0; i < 16; i++) password.append(TEMPORARY_ALPHABET.charAt(RANDOM.nextInt(TEMPORARY_ALPHABET.length())));
+        password.append((char) ('A' + RANDOM.nextInt(26)));
+        password.append((char) ('2' + RANDOM.nextInt(8)));
+        password.append("!@#$%&*".charAt(RANDOM.nextInt(7)));
         return password.toString();
     }
 

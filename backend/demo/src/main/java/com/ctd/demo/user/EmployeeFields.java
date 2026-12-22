@@ -47,9 +47,24 @@ public final class EmployeeFields {
         return digits;
     }
 
+    /** Manual mobile entry must contain exactly ten digits when supplied. */
+    public static String mobileEntry(String value) {
+        if (value == null || value.isBlank()) return null;
+        if (!value.matches("[6-9][0-9]{9}"))
+            throw new IllegalArgumentException("Mobile number must be 10 digits starting with 6, 7, 8 or 9.");
+        return value;
+    }
+
     public static String name(String value) {
         String name = value == null ? "" : value.strip();
         if (name.isEmpty() || name.length() > 100) throw new IllegalArgumentException("Name must be 1–100 characters.");
+        return name;
+    }
+
+    public static String nameEntry(String value) {
+        String name = name(value);
+        if (!name.matches("[\\p{L}\\p{M} .'-]+") || !name.codePoints().anyMatch(Character::isLetter))
+            throw new IllegalArgumentException("Enter a valid full name.");
         return name;
     }
 

@@ -3,6 +3,7 @@ package com.ctd.demo.chat;
 import com.ctd.demo.user.UserRepository;
 import com.ctd.demo.user.UserDirectoryRepository;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -64,10 +65,11 @@ public class ChatService {
     private static final java.util.regex.Pattern MENTION = java.util.regex.Pattern.compile(
             "(?<![\\p{L}\\p{N}._%+@-])@([\\p{L}\\p{N}._%+-]+(?:@[\\p{L}\\p{N}.-]+)?)");
     /** The message a reply quotes, shortened for display. */
-    public record Reply(UUID id, String senderName, String text, String attachmentName, boolean deleted, long sequence) {
+    public record Reply(UUID id, String senderName, String text, String attachmentName, boolean deleted, long sequence,
+                        Instant sentAt) {
         /** A quote of a message from before the reader joined shows no content. */
         Reply hiddenBefore(long historyFrom) {
-            return sequence > historyFrom ? this : new Reply(id, senderName, "Message from before you joined", null, false, sequence);
+            return sequence > historyFrom ? this : new Reply(id, senderName, "Message from before you joined", null, false, sequence, sentAt);
         }
     }
     /** How many members reacted with an emoji, and whether the caller is one of them. */
@@ -89,12 +91,13 @@ public class ChatService {
                                String targetStatus, String targetNote, boolean targetOnline,
                                long targetReadSequence, long targetDeliveredSequence,
                                String type, String role, int memberCount, boolean adminsOnly, long historyFromSequence,
-                               boolean archived) { }
+                               boolean archived, Instant historyVisibleSince, boolean left, boolean favorite, boolean work) { }
     /** A current member of a conversation and their role (admin or member). */
     public record Member(UUID id, String username, String name, String role) { }
+    public record Tag(UUID id, String name, List<UUID> conversationIds) { }
     private static final int GROUP_LIMIT = 100;
     /** A user's self-chosen status (online, offline, meeting, busy) and personal note. */
-    public record Presence(String status, String note) { }
+    public record Presence(String status, String note, Instant noteStartsAt, Instant noteEndsAt) { }
     public record ConversationPage(List<Conversation> conversations, String nextCursor) { }
     /** A page of messages, plus, when asked for, the messages changed or removed since a revision. */
     public record MessagePage(List<Message> messages, boolean hasMore, long revision,
@@ -115,12 +118,12 @@ public class ChatService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found.");
         }
     }
-    /** Finds enabled users matching a literal, case-insensitive search term. */
+    /** Finds enabled users matching a literal, case-insensitive search term; with no term, everyone by name. */
     @Transactional(readOnly = true)
     public List<Person> directory(String username, String query) {
         UUID user = actor(username);
         String term = query.trim().toLowerCase(Locale.ROOT);
-        if (term.isEmpty()) return List.of();
+        if (term.isEmpty()) return directory.everyone(user);
         if (term.length() > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Search is too long.");
         return directory.search(user, term);
     }
@@ -248,8 +251,12 @@ public class ChatService {
     /** Lists the current members of a conversation the caller belongs to. */
     @Transactional(readOnly = true)
     public List<Member> members(String username, UUID id) {
-        member(actor(username), id);
-        return chats.findMembers(id);
+        UUID user = actor(username);
+        member(user, id);
+        var members = chats.findMembers(id);
+        if (chats.findRole(id, user).filter("admin"::equals).isPresent()) return members;
+        return members.stream().map(m -> new Member(m.id(), m.username(), m.name(), null))
+                .sorted(Comparator.comparing(Member::name, String.CASE_INSENSITIVE_ORDER).thenComparing(Member::id)).toList();
     }
     /** Checks that the conversation is a group and the caller is one of its admins; locks it for the change. */
     private UUID requireAdmin(String username, UUID id) {
@@ -311,16 +318,16 @@ public class ChatService {
         changed(id);
         return chats.findConversation(user, id);
     }
-    /** Leaves a group. If the last admin leaves, the longest-standing remaining member becomes admin. */
+    /** Leaves a group and randomly promotes a remaining member if necessary. */
     public void leave(String username, UUID id) {
         UUID user = actor(username);
         member(user, id);
         chats.lockConversation(id);
         member(user, id);
         requireGroup(id);
-        chats.removeMember(id, user, Instant.now());
+        chats.leaveMember(id, user, Instant.now());
         chats.refreshMemberCount(id);
-        if (chats.countAdmins(id) == 0) chats.findEarliestMember(id).ifPresent(next -> chats.setRole(id, next, "admin"));
+        if (chats.countAdmins(id) == 0) chats.findRandomMember(id).ifPresent(next -> chats.setRole(id, next, "admin"));
         changedAlso(id, username);
     }
     /** Notifies the current members and someone who just lost access. */
@@ -331,7 +338,12 @@ public class ChatService {
     }
     @Transactional(readOnly = true)
     public Conversation conversation(String username, UUID id) {
-        UUID user = actor(username); member(user, id); return chats.findConversation(user, id);
+        UUID user = actor(username); historyMember(user, id); return chats.findConversation(user, id);
+    }
+
+    private void historyMember(UUID user, UUID id) {
+        if (!chats.hasMembership(user, id))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found.");
     }
 
     /** Clears only this member's history. New messages remain visible and other members are unaffected. */
@@ -348,7 +360,7 @@ public class ChatService {
     @Transactional(readOnly = true)
     public MessageSearchPage sharedFiles(String username, UUID id, Long before) {
         UUID user = actor(username);
-        member(user, id);
+        historyMember(user, id);
         if (before != null && before < 1)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file cursor.");
         var found = chats.findSharedFiles(user, id, before, PAGE + 1);
@@ -360,7 +372,7 @@ public class ChatService {
     @Transactional(readOnly = true)
     public MessageSearchPage searchMessages(String username, UUID id, String query, Long before) {
         UUID user = actor(username);
-        member(user, id);
+        historyMember(user, id);
         String term = query.strip().toLowerCase(Locale.ROOT);
         if (term.length() > 100 || (before != null && before < 1))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid message search.");
@@ -374,7 +386,7 @@ public class ChatService {
     @Transactional(readOnly = true)
     public MessagePage history(String username, UUID id, Long before, Long after, Long changedAfter) {
         UUID user = actor(username);
-        member(user, id);
+        historyMember(user, id);
         if ((before != null && after != null) || (before != null && before < 1) || (after != null && after < 0)
                 || (changedAfter != null && changedAfter < 0))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid message cursor.");
@@ -482,6 +494,8 @@ public class ChatService {
         UUID user = actor(username);
         var message = lockedVisibleMessage(user, messageId);
         requireOwnLiveMessage(user, message);
+        if (!Instant.now().isBefore(message.sentAt().plus(Duration.ofHours(3))))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Messages can only be edited within three hours of sending.");
         String body = text.strip();
         if (body.length() > 4000 || (body.isEmpty() && message.fileId() == null))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message must contain 1–4000 characters.");
@@ -602,6 +616,8 @@ public class ChatService {
     }
     /** Accepts a retry only when its text and files match the message stored for that client ID. */
     private Message sameRetry(Message stored, String body, List<NewFile> attached) {
+        if (!stored.sentAt().isAfter(Instant.now().minus(Duration.ofDays(ChatRepository.HISTORY_DAYS))))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That retry identifier belongs to an archived message.");
         boolean same = stored.text().equals(body)
                 && attached.stream().map(NewFile::sha256).toList().equals(files.findSha256s(stored.id()));
         if (!same) throw new ResponseStatusException(HttpStatus.CONFLICT, "Retry identifier was already used for different content.");
@@ -622,17 +638,50 @@ public class ChatService {
     /** Saves the caller's own pin, mute, remove and manual-unread choices; other members are unaffected. */
     public Conversation preferences(String username, UUID id, Boolean pinned, Boolean muted, Boolean hidden,
             Boolean unread) {
+        return preferences(username, id, pinned, muted, hidden, unread, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Tag> tags(String username) {
+        return chats.findTags(actor(username));
+    }
+
+    public List<Tag> createTag(String username, String name) {
         UUID user = actor(username);
-        member(user, id);
+        String label = name.strip();
+        String normalized = label.toLowerCase(Locale.ROOT);
+        if (label.isEmpty() || normalized.length() > 50 || Set.of("all", "unread", "favorites", "favourites", "groups").contains(normalized))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a different tag name (1–50 characters).");
+        users.lockById(user).orElseThrow();
+        if (chats.tagExists(user, normalized))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a tag with this name.");
+        chats.insertTag(UUID.randomUUID(), user, label, normalized);
+        events.publishEvent(new ChatChanged(List.of(username)));
+        return chats.findTags(user);
+    }
+
+    public List<Tag> setTag(String username, UUID tag, UUID conversation, boolean assigned) {
+        UUID user = actor(username);
+        historyMember(user, conversation);
+        if (!chats.lockTag(user, tag)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tag not found.");
+        chats.setTag(user, tag, conversation, assigned);
+        events.publishEvent(new ChatChanged(List.of(username)));
+        return chats.findTags(user);
+    }
+
+    public Conversation preferences(String username, UUID id, Boolean pinned, Boolean muted, Boolean hidden,
+            Boolean unread, Boolean favorite, Boolean work) {
+        UUID user = actor(username);
+        historyMember(user, id);
         // Removing a conversation also unpins it, as the sidebar does.
-        chats.updatePreferences(user, id, Boolean.TRUE.equals(hidden) ? Boolean.FALSE : pinned, muted, hidden, unread);
+        chats.updatePreferences(user, id, Boolean.TRUE.equals(hidden) ? Boolean.FALSE : pinned, muted, hidden, unread, favorite, work);
         events.publishEvent(new ChatChanged(List.of(username)));
         return chats.findConversation(user, id);
     }
     /** Marks messages read up to a sequence, or all of them when sequence is null. */
     public Conversation read(String username, UUID id, Long sequence) {
         UUID user = actor(username);
-        member(user, id);
+        historyMember(user, id);
         long before = chats.findPositions(user, id).read();
         chats.markRead(user, id, sequence == null ? Long.MAX_VALUE : sequence);
         long after = chats.findPositions(user, id).read();
@@ -643,14 +692,48 @@ public class ChatService {
         notify(audience);
         return chats.findConversation(user, id);
     }
+
+    @Transactional(readOnly = true)
+    public List<Person> readers(String username, UUID messageId) {
+        return chats.findReaders(actor(username), messageId);
+    }
+
+    public record MessageReceipts(List<Person> sent, List<Person> delivered, List<Person> readBy) { }
+
+    @Transactional(readOnly = true)
+    public MessageReceipts receipts(String username, UUID messageId) {
+        UUID sender = actor(username);
+        var recipients = chats.findRecipients(sender, messageId);
+        var delivered = chats.findDelivered(sender, messageId);
+        var readBy = chats.findReaders(sender, messageId);
+        var readIds = readBy.stream().map(Person::id).collect(java.util.stream.Collectors.toSet());
+        var deliveredIds = delivered.stream().map(Person::id).collect(java.util.stream.Collectors.toSet());
+        return new MessageReceipts(
+                recipients.stream().filter(person -> !readIds.contains(person.id()) && !deliveredIds.contains(person.id())).toList(),
+                delivered.stream().filter(person -> !readIds.contains(person.id())).toList(), readBy);
+    }
     @Transactional(readOnly = true)
     public Presence presence(String username) {
         return directory.findPresence(actor(username));
     }
     /** Saves the caller's status and note and refreshes everyone who can see them. */
-    public Presence updatePresence(String username, String status, String note) {
+    public Presence updatePresence(String username, String status, String note, Instant startsAt, Instant endsAt) {
         UUID user = actor(username);
-        var presence = new Presence(status, note.strip());
+        directory.lockById(user);
+        String text = note.strip();
+        if (text.isEmpty()) {
+            startsAt = null;
+            endsAt = null;
+        } else if (startsAt == null || endsAt == null) {
+            var saved = directory.findPresence(user);
+            if (!text.equals(saved.note()) || startsAt != null || endsAt != null)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose the start and end date and time for your note.");
+            startsAt = saved.noteStartsAt();
+            endsAt = saved.noteEndsAt();
+        } else if (!startsAt.isBefore(endsAt)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The note end must be after its start.");
+        }
+        var presence = new Presence(status, text, startsAt, endsAt);
         directory.updatePresence(user, presence);
         var audience = new LinkedHashSet<>(directory.findContactUsernames(user));
         audience.add(username);

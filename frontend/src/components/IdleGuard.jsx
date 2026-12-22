@@ -83,7 +83,7 @@ export default function IdleGuard() {
     <div className="idle-warning" role="alertdialog" aria-live="assertive">
       <p>
         You will be signed out in {remaining} seconds because you have not used
-        Let's Talk for a while.
+        CTgram for a while.
       </p>
       <button type="button" onClick={() => report.current(true)}>
         Stay signed in

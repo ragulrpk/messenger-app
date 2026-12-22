@@ -95,6 +95,7 @@ function saved(value: ConversationSummary) {
     historyFromSequence: value.historyFromSequence ?? 0,
     type: value.type ?? (value.targetId === null ? "GROUP" : "DIRECT"),
     pinned: value.pinned,
+    favorite: value.favorite === true,
     muted: value.muted,
     hidden: value.hidden,
     unread: value.unread,
@@ -108,6 +109,7 @@ function saved(value: ConversationSummary) {
     memberCount: value.memberCount,
     adminsOnly: value.adminsOnly,
     archived: value.archived === true,
+    left: value.left === true,
   };
 }
 // Add local display state to a server conversation summary.
@@ -228,6 +230,7 @@ export default function useMessaging(
         return;
       }
       listBusy.current = true;
+      if (cursor) setListLoading(true);
       lastListRefresh.current = Date.now();
       try {
         const page = await listConversations(cursor);
@@ -252,6 +255,9 @@ export default function useMessaging(
               existing?.historyFromSequence ?? 0,
               row.historyFromSequence ?? 0,
             );
+            const cutoff = Date.parse(row.historyVisibleSince ?? "");
+            const recent = (message: ChatMessage) =>
+              !Number.isFinite(cutoff) || Date.parse(message.sentAt) > cutoff;
             if (floor > (existing?.historyFromSequence ?? 0)) {
               const cursor = cursors.current[row.id];
               if (cursor && cursor.first <= floor) {
@@ -265,11 +271,17 @@ export default function useMessaging(
             map.set(row.id, {
               ...merged,
               historyFromSequence: floor,
-              messages: merged.messages.filter(
-                (m) => (m.sequence ?? 0) > floor,
-              ),
+              messages: merged.messages
+                .filter((m) => (m.sequence ?? 0) > floor && recent(m))
+                .map((m) =>
+                  m.replyTo?.sentAt && Date.parse(m.replyTo.sentAt) <= cutoff
+                    ? { ...m, replyTo: null }
+                    : m,
+                ),
               lastMessage:
-                (merged.lastMessage?.sequence ?? 0) > floor
+                merged.lastMessage &&
+                (merged.lastMessage.sequence ?? 0) > floor &&
+                recent(merged.lastMessage)
                   ? merged.lastMessage
                   : null,
             });
@@ -536,11 +548,16 @@ export default function useMessaging(
     ]);
     return row.id;
   }
-  // Leave a group; it disappears from the list straight away.
+  // Keep the history of a group after leaving.
   async function leave(id: string) {
     await leaveGroup(id);
     if (alive.current)
-      setConversations((previous) => previous.filter((c) => c.id !== id));
+      setConversations((previous) =>
+        previous.map((c) =>
+          c.id === id ? { ...c, left: true, role: "member" } : c,
+        ),
+      );
+    void refreshList();
   }
   // Create or reveal a direct conversation with a person.
   async function open(userId: string) {
@@ -570,7 +587,9 @@ export default function useMessaging(
                   ? { muted: !c.muted }
                   : value === "read"
                     ? { unread: true }
-                    : { hidden: true },
+                    : value === "favorite"
+                      ? { favorite: !c.favorite }
+                      : { hidden: true },
             );
       if (!alive.current) return;
       setConversations((previous) =>

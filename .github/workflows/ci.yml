@@ -64,7 +64,7 @@ jobs:
       PUBLIC_SCHEME: http
       PUBLIC_PORT: "8080"
       BOOTSTRAP_USERNAME: ci-admin
-      BOOTSTRAP_PASSWORD: ci-only-admin-password
+      BOOTSTRAP_PASSWORD: "Ci-only-admin-password!8"
       BOOTSTRAP_EMAIL: ci-admin@example.test
     steps:
       - uses: actions/checkout@v4
@@ -74,13 +74,13 @@ jobs:
         run: docker compose -f compose.production.yml up --detach --wait --wait-timeout 240
       - name: Validate Nginx configuration
         run: docker compose -f compose.production.yml exec -T frontend nginx -t
-      - name: Check Let’s Talk through Nginx
+      - name: Check CTgram through Nginx
         shell: bash
         run: |
           set -euo pipefail
           curl --fail --silent http://localhost:8080/healthz | grep -q ok
-          curl --fail --silent http://localhost:8080/ | grep -q "Let's Talk"
-          curl --fail --silent http://localhost:8080/lets-talk.svg | grep -q '<svg'
+          curl --fail --silent http://localhost:8080/ | grep -q "CTgram"
+          curl --fail --silent http://localhost:8080/ctgram.svg | grep -q '<svg'
           curl --fail --silent http://localhost:8080/actuator/health/readiness | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "UP"'
           curl --fail --silent http://localhost:8080/api/v1/users/csrf | python3 -c 'import json,sys; assert json.load(sys.stdin)["token"]'
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8080/api/v1/users/me)" = 401

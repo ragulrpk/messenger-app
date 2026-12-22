@@ -38,9 +38,6 @@ public class ChatFileService {
             Map.entry("gif", "image/gif"),
             Map.entry("webp", "image/webp"),
             Map.entry("zip", "application/zip"),
-            Map.entry("mp4", "video/mp4"),
-            Map.entry("mov", "video/quicktime"),
-            Map.entry("webm", "video/webm"),
             Map.entry("mp3", "audio/mpeg"),
             Map.entry("wav", "audio/wav"),
             Map.entry("m4a", "audio/mp4"),
@@ -66,8 +63,8 @@ public class ChatFileService {
             Map.entry("7z", "application/x-7z-compressed"),
             Map.entry("tar", "application/x-tar"),
             Map.entry("gz", "application/gzip"));
-    // Videos may use app.files.video-max-size; every other file is held to app.files.max-size.
-    private static final Set<String> VIDEOS = Set.of("mp4", "mov", "webm");
+    // Explicitly reject videos, even if an older deployment still lists these extensions.
+    private static final Set<String> VIDEOS = Set.of("mp4", "mov", "webm", "avi", "mkv", "mpeg", "mpg", "m4v", "wmv", "flv", "3gp", "mts", "m2ts");
     private final ChatService chat;
     private final FileStorage storage;
     private final ChatFileProperties properties;
@@ -90,7 +87,8 @@ public class ChatFileService {
         long total = 0;
         for (MultipartFile file : uploads) {
             String name = cleanName(file.getOriginalFilename());
-            if (!properties.allowedExtensions().contains(extension(name)))
+            if (VIDEOS.contains(extension(name)) || (file.getContentType() != null && file.getContentType().toLowerCase(Locale.ROOT).startsWith("video/"))
+                    || !properties.allowedExtensions().contains(extension(name)))
                 throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "This file type is not allowed.");
             if (file.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File is empty.");
             names.add(name);
@@ -106,8 +104,7 @@ public class ChatFileService {
                 String extension = extension(name);
                 FileStorage.Blob blob;
                 try (InputStream input = uploads.get(i).getInputStream()) {
-                    blob = storage.store(input,
-                            (VIDEOS.contains(extension) ? properties.videoMaxSize() : properties.maxSize()).toBytes());
+                    blob = storage.store(input, properties.maxSize().toBytes());
                 } catch (IOException exception) {
                     throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "File storage is unavailable.", exception);
                 }
@@ -132,6 +129,8 @@ public class ChatFileService {
         var source = chat.forwardSource(username, messageId);
         long used = chat.checkUpload(username, target);
         if (source.files().isEmpty()) return chat.sendForward(username, target, clientId, source.text(), List.of()).message();
+        if (source.files().stream().anyMatch(file -> VIDEOS.contains(extension(file.name())) || file.contentType().startsWith("video/")))
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Video files are not allowed.");
         // The copies are new storage in the forwarder's name, so they count toward their quota.
         requireQuota(used, source.files().stream().mapToLong(ChatFileRepository.StoredFile::size).sum());
         var stored = new ArrayList<FileStorage.Blob>();

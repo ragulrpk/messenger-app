@@ -52,7 +52,8 @@ public class ChatRepository {
         boolean deleted = rs.getTimestamp("reply_deleted_at") != null;
         String text = deleted ? "" : rs.getString("reply_body");
         return new Reply(id, rs.getString("reply_sender"), text.length() > 200 ? text.substring(0, 200) : text,
-                deleted ? null : rs.getString("reply_file_name"), deleted, rs.getLong("reply_sequence"));
+                deleted ? null : rs.getString("reply_file_name"), deleted, rs.getLong("reply_sequence"),
+                rs.getTimestamp("reply_sent_at").toInstant());
     }
     /** Reads the FILE_COLUMNS of a joined attachment, or null for a text-only message. */
     private static Attachment attachment(ResultSet rs) throws SQLException {
@@ -67,17 +68,26 @@ public class ChatRepository {
                 + alias + ".size_bytes AS file_size," + alias + ".expires_at AS file_expires_at,"
                 + alias + ".deleted_at AS file_deleted_at";
     }
+    static final int HISTORY_DAYS = 30;
+    private static final String HISTORY_CUTOFF = "CURRENT_TIMESTAMP - INTERVAL '" + HISTORY_DAYS + "' DAY";
+
+    static String recentMessage(String alias) {
+        return alias + ".sent_at > " + HISTORY_CUTOFF;
+    }
+
     private static final String MESSAGES = "SELECT m.*, u.display_name," + fileColumns("f") + ","
             + "rm.id AS reply_ref,rm.sequence AS reply_sequence,ru.display_name AS reply_sender,rm.body AS reply_body,"
-            + "rm.deleted_at AS reply_deleted_at,rf.original_name AS reply_file_name FROM chat_messages m "
+            + "rm.deleted_at AS reply_deleted_at,rm.sent_at AS reply_sent_at,rf.original_name AS reply_file_name FROM chat_messages m "
             + "JOIN app_users u ON u.id=m.sender_id LEFT JOIN chat_files f ON f.id=m.file_id "
-            + "LEFT JOIN chat_messages rm ON rm.id=m.reply_to_id LEFT JOIN app_users ru ON ru.id=rm.sender_id "
+            + "LEFT JOIN chat_messages rm ON rm.id=m.reply_to_id AND " + recentMessage("rm")
+            + " LEFT JOIN app_users ru ON ru.id=rm.sender_id "
             + "LEFT JOIN chat_files rf ON rf.id=rm.file_id ";
-    /** Leaves out messages the user deleted for themselves and messages from before they joined;
+    /** Leaves out aged messages, messages the user deleted for themselves and messages from before they joined;
      *  takes the user as two parameters. */
-    private static final String VISIBLE = " AND NOT EXISTS (SELECT 1 FROM chat_message_hidden h "
+    private static final String VISIBLE = " AND " + recentMessage("m") + " AND NOT EXISTS (SELECT 1 FROM chat_message_hidden h "
             + "WHERE h.message_id=m.id AND h.user_id=?) AND m.sequence>(SELECT hm.history_from_sequence "
-            + "FROM chat_members hm WHERE hm.conversation_id=m.conversation_id AND hm.user_id=?)";
+            + "FROM chat_members hm WHERE hm.conversation_id=m.conversation_id AND hm.user_id=? "
+            + "AND (hm.left_at IS NULL OR (hm.retain_history=true AND m.sent_at<=hm.left_at)))";
     /** Maps a CONVERSATIONS row; a manual unread marker shows as at least one unread message.
      *  Groups have no target person, so no status or note. */
     private Conversation conversation(ResultSet rs, int row) throws SQLException {
@@ -92,7 +102,8 @@ public class ChatRepository {
                 rs.getBoolean("target_online"),
                 rs.getLong("target_read"), rs.getLong("target_delivered"),
                 rs.getString("type"), rs.getString("role"), rs.getInt("member_count"), rs.getBoolean("admins_only"), rs.getLong("history_from_sequence"),
-                rs.getTimestamp("archived_at") != null);
+                rs.getTimestamp("archived_at") != null, rs.getTimestamp("history_visible_since").toInstant(),
+                rs.getTimestamp("left_at") != null, rs.getBoolean("favorite"), rs.getBoolean("work"));
     }
     /** Read and delivered positions of the other side: the other person's row in a direct chat, and the
      *  lowest among the other current members in a group (seen only once everyone has read it). The
@@ -102,21 +113,27 @@ public class ChatRepository {
                 + "(SELECT COALESCE(MIN(o." + column + "),0) FROM chat_members o WHERE o.conversation_id=c.id "
                 + "AND o.user_id<>mine.user_id AND o.left_at IS NULL) END";
     }
-    private static final String CONVERSATIONS = "SELECT c.id,c.updated_at,c.type,c.admins_only,c.archived_at,mine.role,mine.history_from_sequence,target.id AS target_id," +
+    private static final String CONVERSATION_UPDATED = "CASE WHEN mine.left_at IS NULL THEN c.updated_at ELSE LEAST(c.updated_at,mine.left_at) END";
+    private static final String CONVERSATIONS = "SELECT c.id," + CONVERSATION_UPDATED + " AS updated_at,c.type,c.admins_only,c.archived_at,mine.role,mine.history_from_sequence,mine.left_at,target.id AS target_id," +
             "COALESCE(c.name,target.display_name) AS display_name," +
-            "COALESCE(presence.status,'online') AS target_status,COALESCE(presence.note,'') AS target_note,mine.pinned,mine.muted,mine.hidden,mine.marked_unread," +
+            HISTORY_CUTOFF + " AS history_visible_since," +
+            "COALESCE(presence.status,'online') AS target_status,CASE WHEN "
+            + "(presence.note_starts_at IS NULL OR presence.note_starts_at<=CURRENT_TIMESTAMP) AND "
+            + "(presence.note_ends_at IS NULL OR presence.note_ends_at>CURRENT_TIMESTAMP) "
+            + "THEN COALESCE(presence.note,'') ELSE '' END AS target_note,mine.pinned,mine.muted,mine.hidden,mine.marked_unread,mine.favorite,mine.work," +
             "EXISTS (SELECT 1 FROM chat_live_presence live WHERE live.user_id=target.id AND target.enabled=true " +
             "AND live.expires_at>CURRENT_TIMESTAMP) AS target_online," +
-            othersLowest("last_read_sequence") + " AS target_read," + othersLowest("last_delivered_sequence") + " AS target_delivered," +
+            othersLowest("seen_sequence") + " AS target_read," + othersLowest("received_sequence") + " AS target_delivered," +
             "c.member_count," +
             "(SELECT count(*) FROM chat_messages unseen WHERE unseen.conversation_id=c.id " +
-            "AND unseen.sequence>mine.last_read_sequence AND unseen.sender_id<>mine.user_id) AS unread_count," +
+            "AND unseen.sequence>mine.last_read_sequence AND unseen.sender_id<>mine.user_id AND (mine.left_at IS NULL OR unseen.sent_at<=mine.left_at) AND "
+            + recentMessage("unseen") + ") AS unread_count," +
             "lm.id AS message_id,lm.sequence AS message_sequence,lm.sender_id AS message_sender_id," +
             "sender.display_name AS message_sender_name,lm.client_id AS message_client_id," +
             "lm.body AS message_body,lm.sent_at AS message_sent_at,lm.edited_at AS message_edited_at," +
             "lm.deleted_at AS message_deleted_at,lm.forwarded AS message_forwarded," + fileColumns("lf") + " " +
             "FROM chat_conversations c " +
-            "JOIN chat_members mine ON mine.conversation_id=c.id AND mine.user_id=? AND mine.left_at IS NULL " +
+            "JOIN chat_members mine ON mine.conversation_id=c.id AND mine.user_id=? AND (mine.left_at IS NULL OR mine.retain_history=true) " +
             "LEFT JOIN chat_members other ON other.conversation_id=c.id AND other.user_id<>? AND c.type='DIRECT' " +
             "LEFT JOIN app_users target ON target.id=other.user_id " +
             "LEFT JOIN user_presence presence ON presence.user_id=target.id " +
@@ -126,7 +143,8 @@ public class ChatRepository {
             // the first shown message, usually the first row.
             "LEFT JOIN chat_messages lm ON lm.conversation_id=c.id AND lm.sequence=(" +
             "SELECT shown.sequence FROM chat_messages shown WHERE shown.conversation_id=c.id " +
-            "AND shown.sequence>mine.history_from_sequence AND NOT EXISTS (SELECT 1 FROM chat_message_hidden h " +
+            "AND shown.sequence>mine.history_from_sequence AND (mine.left_at IS NULL OR shown.sent_at<=mine.left_at) AND " + recentMessage("shown") +
+            " AND NOT EXISTS (SELECT 1 FROM chat_message_hidden h " +
             "WHERE h.message_id=shown.id AND h.user_id=mine.user_id) ORDER BY shown.sequence DESC LIMIT 1) " +
             "LEFT JOIN app_users sender ON sender.id=lm.sender_id " +
             "LEFT JOIN chat_files lf ON lf.id=lm.file_id ";
@@ -134,6 +152,11 @@ public class ChatRepository {
 
     public boolean isMember(UUID user, UUID conversation) {
         return db.queryForObject("SELECT count(*) FROM chat_members WHERE user_id=? AND conversation_id=? AND left_at IS NULL",
+                Integer.class, user, conversation) != 0;
+    }
+
+    public boolean hasMembership(UUID user, UUID conversation) {
+        return db.queryForObject("SELECT count(*) FROM chat_members WHERE user_id=? AND conversation_id=? AND (left_at IS NULL OR retain_history=true)",
                 Integer.class, user, conversation) != 0;
     }
 
@@ -158,10 +181,16 @@ public class ChatRepository {
 
     public void createGroup(UUID id, String name, UUID creator, Collection<UUID> members, boolean adminsOnly,
             Instant createdAt) {
+        createGroup(id, name, creator, creator, members, adminsOnly, createdAt);
+    }
+
+    public void createGroup(UUID id, String name, UUID creator, UUID owner, Collection<UUID> members, boolean adminsOnly,
+            Instant createdAt) {
+        requireUniqueGroupName(creator, name, id);
         Timestamp now = Timestamp.from(createdAt);
         db.update("INSERT INTO chat_conversations(id,type,name,created_by,admins_only,created_at,updated_at) "
                         + "VALUES (?,'GROUP',?,?,?,?,?)", id, name, creator, adminsOnly, now, now);
-        db.update("INSERT INTO chat_members(conversation_id,user_id,role,joined_at) VALUES (?,?,'admin',?)", id, creator, now);
+        db.update("INSERT INTO chat_members(conversation_id,user_id,role,joined_at) VALUES (?,?,'admin',?)", id, owner, now);
         for (UUID member : members) addMember(id, member, createdAt);
         refreshMemberCount(id);
     }
@@ -172,19 +201,28 @@ public class ChatRepository {
         long newest = db.queryForObject("SELECT COALESCE(MAX(sequence),0) FROM chat_messages WHERE conversation_id=?",
                 Long.class, conversation);
         // A newcomer, or someone coming back, sees only what is said from now on.
-        int rejoined = db.update("UPDATE chat_members SET left_at=NULL,role='member',joined_at=?,hidden=false,pinned=false,"
-                        + "marked_unread=false,last_read_sequence=?,last_delivered_sequence=?,history_from_sequence=? "
+        db.update("INSERT INTO chat_membership_periods(conversation_id,user_id,joined_at,left_at,last_read_sequence,last_delivered_sequence) "
+                        + "SELECT conversation_id,user_id,joined_at,left_at,seen_sequence,received_sequence FROM chat_members "
+                        + "WHERE conversation_id=? AND user_id=? AND left_at IS NOT NULL",
+                conversation, user);
+        int rejoined = db.update("UPDATE chat_members SET left_at=NULL,retain_history=false,role='member',joined_at=?,hidden=false,pinned=false,"
+                        + "marked_unread=false,last_read_sequence=?,last_delivered_sequence=?,history_from_sequence=?,seen_sequence=?,received_sequence=? "
                         + "WHERE conversation_id=? AND user_id=?",
-                now, newest, newest, newest, conversation, user);
+                now, newest, newest, newest, newest, newest, conversation, user);
         if (rejoined == 0)
             db.update("INSERT INTO chat_members(conversation_id,user_id,role,joined_at,last_read_sequence,"
-                    + "last_delivered_sequence,history_from_sequence) VALUES (?,?,'member',?,?,?,?)",
-                    conversation, user, now, newest, newest, newest);
+                    + "last_delivered_sequence,history_from_sequence,seen_sequence,received_sequence) VALUES (?,?,'member',?,?,?,?,?,?)",
+                    conversation, user, now, newest, newest, newest, newest, newest);
     }
 
     /** Ends a membership; the row stays because the member's messages reference it. */
     public void removeMember(UUID conversation, UUID user, Instant leftAt) {
-        db.update("UPDATE chat_members SET left_at=?,role='member' WHERE conversation_id=? AND user_id=? AND left_at IS NULL",
+        db.update("UPDATE chat_members SET left_at=?,role='member',retain_history=false WHERE conversation_id=? AND user_id=? AND left_at IS NULL",
+                Timestamp.from(leftAt), conversation, user);
+    }
+
+    public void leaveMember(UUID conversation, UUID user, Instant leftAt) {
+        db.update("UPDATE chat_members SET left_at=?,role='member',retain_history=true,hidden=false WHERE conversation_id=? AND user_id=? AND left_at IS NULL",
                 Timestamp.from(leftAt), conversation, user);
     }
 
@@ -197,10 +235,11 @@ public class ChatRepository {
                 Integer.class, conversation);
     }
 
-    /** The longest-standing current member, who becomes admin when the last admin leaves. */
-    public Optional<UUID> findEarliestMember(UUID conversation) {
-        return db.queryForList("SELECT user_id FROM chat_members WHERE conversation_id=? AND left_at IS NULL "
-                + "ORDER BY joined_at, user_id LIMIT 1", UUID.class, conversation).stream().findFirst();
+    /** Randomly choose a remaining member, preferring an enabled account. */
+    public Optional<UUID> findRandomMember(UUID conversation) {
+        return db.queryForList("SELECT m.user_id FROM chat_members m JOIN app_users u ON u.id=m.user_id "
+                + "WHERE m.conversation_id=? AND m.left_at IS NULL ORDER BY u.enabled DESC, RANDOM() LIMIT 1",
+                UUID.class, conversation).stream().findFirst();
     }
 
     public boolean isArchived(UUID conversation) {
@@ -242,21 +281,33 @@ public class ChatRepository {
     }
 
     public void rename(UUID conversation, String name) {
+        UUID creator = db.queryForObject("SELECT created_by FROM chat_conversations WHERE id=?", UUID.class, conversation);
+        if (creator != null) requireUniqueGroupName(creator, name, conversation);
         db.update("UPDATE chat_conversations SET name=? WHERE id=?", name, conversation);
+    }
+
+    private void requireUniqueGroupName(UUID creator, String name, UUID conversation) {
+        db.queryForObject("SELECT id FROM app_users WHERE id=? FOR UPDATE", UUID.class, creator);
+        if (db.queryForObject("SELECT count(*) FROM chat_conversations c WHERE c.type='GROUP' AND c.created_by=? "
+                + "AND LOWER(TRIM(c.name))=LOWER(TRIM(?)) AND c.id<>? AND NOT EXISTS "
+                + "(SELECT 1 FROM chat_members cm WHERE cm.conversation_id=c.id AND cm.user_id=c.created_by AND cm.left_at IS NOT NULL)",
+                Long.class, creator, name, conversation) > 0)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "You already have a group with this name.");
     }
 
     public List<Conversation> findConversations(UUID user, Instant updatedAt, UUID cursorId, int limit) {
         var params = new ArrayList<Object>(List.of(user, user));
         String after = "";
         if (updatedAt != null) {
-            after = "AND (c.updated_at<? OR (c.updated_at=? AND c.id<?)) ";
+            after = "AND (" + CONVERSATION_UPDATED + "<? OR (" + CONVERSATION_UPDATED + "=? AND c.id<?)) ";
             params.add(Timestamp.from(updatedAt));
             params.add(Timestamp.from(updatedAt));
             params.add(cursorId);
         }
         params.add(limit);
         return db.query(CONVERSATIONS + "WHERE 1=1 " + after
-                        + "ORDER BY c.updated_at DESC,c.id DESC LIMIT ?",
+                        + "ORDER BY updated_at DESC,c.id DESC LIMIT ?",
                 this::conversation, params.toArray());
     }
 
@@ -264,22 +315,63 @@ public class ChatRepository {
     public List<Conversation> searchGroups(UUID user, String term) {
         String literal = term.replace("!", "!!").replace("%", "!%").replace("_", "!_");
         return db.query(CONVERSATIONS + "WHERE c.type='GROUP' AND LOWER(c.name) LIKE ? ESCAPE '!' "
-                + "ORDER BY c.updated_at DESC,c.id DESC LIMIT 50", this::conversation, user, user, "%" + literal + "%");
+                + "ORDER BY updated_at DESC,c.id DESC LIMIT 50", this::conversation, user, user, "%" + literal + "%");
     }
 
     public Conversation findConversation(UUID user, UUID id) {
         return db.queryForObject(CONVERSATIONS + "WHERE c.id=?", this::conversation, user, user, id);
     }
 
+    public List<ChatService.Tag> findTags(UUID user) {
+        var members = new LinkedHashMap<UUID, List<UUID>>();
+        var names = new LinkedHashMap<UUID, String>();
+        db.query("SELECT t.id,t.name,a.conversation_id FROM chat_tags t LEFT JOIN chat_tag_conversations a "
+                        + "ON a.tag_id=t.id WHERE t.user_id=? ORDER BY t.normalized_name,t.id,a.conversation_id",
+                rs -> {
+                    UUID id = rs.getObject("id", UUID.class);
+                    names.put(id, rs.getString("name"));
+                    var conversations = members.computeIfAbsent(id, ignored -> new ArrayList<>());
+                    UUID conversation = rs.getObject("conversation_id", UUID.class);
+                    if (conversation != null) conversations.add(conversation);
+                }, user);
+        return names.entrySet().stream().map(entry -> new ChatService.Tag(entry.getKey(), entry.getValue(),
+                List.copyOf(members.get(entry.getKey())))).toList();
+    }
+
+    public boolean tagExists(UUID user, String normalized) {
+        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS (SELECT 1 FROM chat_tags WHERE user_id=? AND normalized_name=?)",
+                Boolean.class, user, normalized));
+    }
+
+    public void insertTag(UUID id, UUID user, String name, String normalized) {
+        db.update("INSERT INTO chat_tags(id,user_id,name,normalized_name) VALUES (?,?,?,?)", id, user, name, normalized);
+    }
+
+    public boolean lockTag(UUID user, UUID tag) {
+        return !db.queryForList("SELECT id FROM chat_tags WHERE id=? AND user_id=? FOR UPDATE", UUID.class, tag, user).isEmpty();
+    }
+
+    public void setTag(UUID user, UUID tag, UUID conversation, boolean assigned) {
+        if (assigned) {
+            db.update("INSERT INTO chat_tag_conversations(tag_id,user_id,conversation_id) "
+                    + "SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM chat_tag_conversations WHERE tag_id=? AND conversation_id=?)",
+                    tag, user, conversation, tag, conversation);
+        } else {
+            db.update("DELETE FROM chat_tag_conversations WHERE tag_id=? AND user_id=? AND conversation_id=?", tag, user, conversation);
+        }
+    }
+
     /** Applies only the preferences that were supplied; null leaves a value unchanged. */
     public void updatePreferences(UUID user, UUID conversation, Boolean pinned, Boolean muted, Boolean hidden,
-            Boolean unread) {
+            Boolean unread, Boolean favorite, Boolean work) {
         var sets = new ArrayList<String>();
         var params = new ArrayList<Object>();
         if (pinned != null) { sets.add("pinned=?"); params.add(pinned); }
         if (muted != null) { sets.add("muted=?"); params.add(muted); }
         if (hidden != null) { sets.add("hidden=?"); params.add(hidden); }
         if (unread != null) { sets.add("marked_unread=?"); params.add(unread); }
+        if (favorite != null) { sets.add("favorite=?"); params.add(favorite); }
+        if (work != null) { sets.add("work=?"); params.add(work); }
         if (sets.isEmpty()) return;
         params.add(conversation);
         params.add(user);
@@ -297,11 +389,12 @@ public class ChatRepository {
     }
 
     public void markRead(UUID user, UUID conversation, long sequence) {
-        String target = "LEAST(?, (SELECT COALESCE(MAX(m.sequence),0) FROM chat_messages m WHERE m.conversation_id=?))";
+        String target = "LEAST(?, (SELECT COALESCE(MAX(m.sequence),0) FROM chat_messages m WHERE m.conversation_id=? "
+                + "AND (chat_members.left_at IS NULL OR m.sent_at<=chat_members.left_at)))";
         db.update("UPDATE chat_members SET marked_unread=false, last_read_sequence=GREATEST(last_read_sequence, " + target
-                        + "), last_delivered_sequence=GREATEST(last_delivered_sequence, " + target + ") "
+                        + "), last_delivered_sequence=GREATEST(last_delivered_sequence, " + target + "), seen_sequence=GREATEST(seen_sequence, " + target + "), received_sequence=GREATEST(received_sequence, " + target + ") "
                         + "WHERE conversation_id=? AND user_id=?",
-                sequence, conversation, sequence, conversation, conversation, user);
+                sequence, conversation, sequence, conversation, sequence, conversation, sequence, conversation, conversation, user);
     }
 
     /** A conversation holding messages from others newer than what has reached the user. */
@@ -344,13 +437,14 @@ public class ChatRepository {
 
     /** Moves the delivered position forward, never backward. */
     public void markDelivered(UUID user, UUID conversation, long sequence) {
-        db.update("UPDATE chat_members SET last_delivered_sequence=GREATEST(last_delivered_sequence, ?) "
-                + "WHERE conversation_id=? AND user_id=?", sequence, conversation, user);
+        db.update("UPDATE chat_members SET last_delivered_sequence=GREATEST(last_delivered_sequence, ?), "
+                + "received_sequence=GREATEST(received_sequence, ?) WHERE conversation_id=? AND user_id=?",
+                sequence, sequence, conversation, user);
     }
 
     /** Shows the conversation again to one member, or to every member when user is null. */
     public void unhide(UUID conversation, UUID user) {
-        if (user == null) db.update("UPDATE chat_members SET hidden=false WHERE conversation_id=? AND hidden=true", conversation);
+        if (user == null) db.update("UPDATE chat_members SET hidden=false WHERE conversation_id=? AND hidden=true AND left_at IS NULL", conversation);
         else db.update("UPDATE chat_members SET hidden=false WHERE conversation_id=? AND user_id=?", conversation, user);
     }
 
@@ -420,15 +514,47 @@ public class ChatRepository {
     }
 
     /** The facts needed to authorize an action on a message the user can see. */
-    public record MessageRef(UUID conversation, UUID sender, boolean deleted, UUID fileId, String body) { }
+    public record MessageRef(UUID conversation, UUID sender, boolean deleted, UUID fileId, String body, Instant sentAt) { }
 
     public List<MessageRef> findMessageRef(UUID user, UUID messageId) {
-        return db.query("SELECT m.conversation_id,m.sender_id,m.deleted_at,m.file_id,m.body FROM chat_messages m "
+        return db.query("SELECT m.conversation_id,m.sender_id,m.deleted_at,m.file_id,m.body,m.sent_at FROM chat_messages m "
                         + "JOIN chat_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=? AND cm.left_at IS NULL "
                         + "WHERE m.id=?" + VISIBLE,
                 (rs, n) -> new MessageRef(rs.getObject("conversation_id", UUID.class), rs.getObject("sender_id", UUID.class),
-                        rs.getTimestamp("deleted_at") != null, rs.getObject("file_id", UUID.class), rs.getString("body")),
+                        rs.getTimestamp("deleted_at") != null, rs.getObject("file_id", UUID.class), rs.getString("body"),
+                        rs.getTimestamp("sent_at").toInstant()),
                 user, messageId, user, user);
+    }
+
+    public List<ChatService.Person> findReaders(UUID sender, UUID messageId) {
+        return findReceiptPeople(sender, messageId, "cm.seen_sequence>=m.sequence", "p.last_read_sequence>=m.sequence");
+    }
+
+    public List<ChatService.Person> findDelivered(UUID sender, UUID messageId) {
+        return findReceiptPeople(sender, messageId, "cm.received_sequence>=m.sequence", "p.last_delivered_sequence>=m.sequence");
+    }
+
+    public List<ChatService.Person> findRecipients(UUID sender, UUID messageId) {
+        return findReceiptPeople(sender, messageId, "1=1", "1=1");
+    }
+
+    private List<ChatService.Person> findReceiptPeople(UUID sender, UUID messageId, String currentCondition, String previousCondition) {
+        return db.query("""
+                SELECT DISTINCT u.id,u.username,u.display_name
+                FROM chat_messages m JOIN app_users u ON u.id<>m.sender_id
+                WHERE m.id=? AND m.sender_id=? AND m.deleted_at IS NULL
+                AND (EXISTS (SELECT 1 FROM chat_members cm WHERE cm.conversation_id=m.conversation_id
+                    AND cm.user_id=u.id AND cm.joined_at<=m.sent_at AND (cm.left_at IS NULL OR cm.left_at>=m.sent_at)
+                    AND %s)
+                OR EXISTS (SELECT 1 FROM chat_membership_periods p WHERE p.conversation_id=m.conversation_id
+                    AND p.user_id=u.id AND p.joined_at<=m.sent_at AND p.left_at>=m.sent_at AND %s))
+                AND EXISTS (SELECT 1 FROM chat_members mine WHERE mine.conversation_id=m.conversation_id
+                    AND mine.user_id=m.sender_id AND m.sequence>mine.history_from_sequence
+                    AND (mine.left_at IS NULL OR (mine.retain_history=true AND m.sent_at<=mine.left_at)))
+                AND
+                """.formatted(currentCondition, previousCondition) + " " + recentMessage("m") + " ORDER BY u.display_name,u.username",
+                (rs,n) -> new ChatService.Person(rs.getObject("id", UUID.class),rs.getString("username"),
+                        rs.getString("display_name")), messageId,sender);
     }
 
     public void editMessage(UUID messageId, String body, Instant editedAt, long revision) {
@@ -436,9 +562,9 @@ public class ChatRepository {
                 body, Timestamp.from(editedAt), revision, messageId);
     }
 
-    /** Wipes the text and reactions of a message deleted for everyone; any file is expired by the caller. */
+    /** Hides the text from chat while retaining it in the database; the caller expires any file. */
     public void deleteMessage(UUID messageId, Instant deletedAt, long revision) {
-        db.update("UPDATE chat_messages SET body='',deleted_at=?,revision=? WHERE id=?",
+        db.update("UPDATE chat_messages SET deleted_at=?,revision=? WHERE id=?",
                 Timestamp.from(deletedAt), revision, messageId);
         db.update("DELETE FROM chat_reactions WHERE message_id=?", messageId);
     }

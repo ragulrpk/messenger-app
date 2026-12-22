@@ -2,6 +2,7 @@ import FileAttachment from "./FileAttachment";
 import MessageActions from "./MessageActions";
 import type { MessageHandlers } from "./MessageActions";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -16,6 +17,15 @@ import {
   timeLabel,
 } from "./chatState";
 import type { ChatMessage, Conversation } from "../../types/chat";
+
+function dateLabel(sentAt: string) {
+  const date = new Date(sentAt);
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) return "Today";
+  today.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Yesterday";
+  return date.toLocaleDateString("en-GB");
+}
 // Describe how far one of the user's own messages has got.
 function receipt(c: Conversation, m: ChatMessage) {
   const sequence = m.sequence ?? 0;
@@ -201,108 +211,119 @@ export default function MessageList({
             <p>This is the beginning of your conversation.</p>
           </div>
         )}
-        {c.messages.map((m) => {
+        {c.messages.map((m, index) => {
           const own = m.senderId === userId;
           const context = !m.deleted && (m.forwarded || m.replyTo);
+          const previous = c.messages[index - 1];
+          const newDate =
+            !previous ||
+            new Date(previous.sentAt).toDateString() !==
+              new Date(m.sentAt).toDateString();
           return (
-            <article
-              key={m.id}
-              data-sequence={m.sequence}
-              data-message-id={m.id}
-              tabIndex={-1}
-              className={`chat-message ${c.type === "DIRECT" ? "direct-message" : ""} ${own ? "sent" : "received"} ${context ? "has-context" : ""} ${m.deleted ? "deleted" : ""} ${highlighted === m.id ? "search-highlight" : ""}`}
-            >
-              {c.type === "GROUP" && (
-                <strong
-                  className="message-sender"
-                  style={own ? undefined : { color: senderColor(m.senderId) }}
-                >
-                  {own ? "You" : m.senderName}
-                </strong>
-              )}
-              {context && (
-                <div className="message-context">
-                  {m.forwarded && <small>Forwarded</small>}
-                  {m.replyTo && (
-                    <blockquote className="message-reply">
-                      <strong>{m.replyTo.senderName}</strong>
-                      <span>{quoteText(m.replyTo)}</span>
-                    </blockquote>
-                  )}
+            <Fragment key={m.id}>
+              {newDate && (
+                <div className="chat-date-divider">
+                  <span>{dateLabel(m.sentAt)}</span>
                 </div>
               )}
-              {m.deleted ? (
-                <p className="deleted-text">This message was deleted</p>
-              ) : (
-                m.text && (
-                  <p>
-                    {splitMentions(m.text, m.mentions ?? []).map(
-                      (part, index) =>
-                        part.mention ? (
-                          <span
-                            key={index}
-                            className={`mention ${part.mention.username === username ? "mention-me" : ""}`}
-                            title={`@${part.mention.username}`}
-                          >
-                            {part.text}
-                          </span>
-                        ) : (
-                          part.text
-                        ),
+              <article
+                data-sequence={m.sequence}
+                data-message-id={m.id}
+                tabIndex={-1}
+                className={`chat-message ${c.type === "DIRECT" ? "direct-message" : ""} ${own ? "sent" : "received"} ${context ? "has-context" : ""} ${m.deleted ? "deleted" : ""} ${highlighted === m.id ? "search-highlight" : ""}`}
+              >
+                {c.type === "GROUP" && (
+                  <strong
+                    className="message-sender"
+                    style={own ? undefined : { color: senderColor(m.senderId) }}
+                  >
+                    {own ? "You" : m.senderName}
+                  </strong>
+                )}
+                {context && (
+                  <div className="message-context">
+                    {m.forwarded && <small>Forwarded</small>}
+                    {m.replyTo && (
+                      <blockquote className="message-reply">
+                        <strong>{m.replyTo.senderName}</strong>
+                        <span>{quoteText(m.replyTo)}</span>
+                      </blockquote>
                     )}
-                  </p>
-                )
-              )}
-              {messageFiles(m).length > 0 && (
-                <div className="message-attachments">
-                  {messageFiles(m).map((file) => (
-                    <FileAttachment key={file.id} attachment={file} />
-                  ))}
-                </div>
-              )}
-              {!!m.reactions?.length && (
-                <div className="message-reactions">
-                  {m.reactions.map((r) => (
-                    <button
-                      key={r.emoji}
-                      className={r.mine ? "mine" : ""}
-                      aria-pressed={r.mine}
-                      aria-label={`${r.emoji} ${r.count}${r.mine ? ", including you" : ""}`}
-                      onClick={() =>
-                        handlers.onReact(m, r.mine ? null : r.emoji)
-                      }
-                    >
-                      {r.emoji} {r.count}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {showTimestamps && (
-                <time
-                  dateTime={m.sentAt}
-                  title={new Date(m.sentAt).toLocaleString()}
-                >
-                  {timeLabel(m.sentAt)}
-                  {m.edited && !m.deleted && " · Edited"}
-                  {own && !m.deleted && (
-                    <span
-                      className={`receipt ${receipt(c, m)}`}
-                      role="img"
-                      aria-label={receiptLabels[receipt(c, m)]}
-                      title={receiptLabels[receipt(c, m)]}
-                    >
-                      {receipt(c, m) === "sent" ? "✓" : "✓✓"}
-                    </span>
-                  )}
-                </time>
-              )}
-              <MessageActions
-                message={m}
-                own={own}
-                forwardTargets={forwardTargets}
-                handlers={handlers}
-              />
-            </article>
+                  </div>
+                )}
+                {m.deleted ? (
+                  <p className="deleted-text">This message was deleted</p>
+                ) : (
+                  m.text && (
+                    <p>
+                      {splitMentions(m.text, m.mentions ?? []).map(
+                        (part, index) =>
+                          part.mention ? (
+                            <span
+                              key={index}
+                              className={`mention ${part.mention.username === username ? "mention-me" : ""}`}
+                              title={`@${part.mention.username}`}
+                            >
+                              {part.text}
+                            </span>
+                          ) : (
+                            part.text
+                          ),
+                      )}
+                    </p>
+                  )
+                )}
+                {messageFiles(m).length > 0 && (
+                  <div className="message-attachments">
+                    {messageFiles(m).map((file) => (
+                      <FileAttachment key={file.id} attachment={file} />
+                    ))}
+                  </div>
+                )}
+                {!!m.reactions?.length && (
+                  <div className="message-reactions">
+                    {m.reactions.map((r) => (
+                      <button
+                        key={r.emoji}
+                        className={r.mine ? "mine" : ""}
+                        aria-pressed={r.mine}
+                        aria-label={`${r.emoji} ${r.count}${r.mine ? ", including you" : ""}`}
+                        onClick={() =>
+                          handlers.onReact(m, r.mine ? null : r.emoji)
+                        }
+                      >
+                        {r.emoji} {r.count}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {showTimestamps && (
+                  <time
+                    dateTime={m.sentAt}
+                    title={new Date(m.sentAt).toLocaleString()}
+                  >
+                    {timeLabel(m.sentAt)}
+                    {m.edited && !m.deleted && " · Edited"}
+                    {own && !m.deleted && (
+                      <span
+                        className={`receipt ${receipt(c, m)}`}
+                        role="img"
+                        aria-label={receiptLabels[receipt(c, m)]}
+                        title={receiptLabels[receipt(c, m)]}
+                      >
+                        {receipt(c, m) === "sent" ? "✓" : "✓✓"}
+                      </span>
+                    )}
+                  </time>
+                )}
+                <MessageActions
+                  message={m}
+                  own={own}
+                  forwardTargets={forwardTargets}
+                  handlers={handlers}
+                />
+              </article>
+            </Fragment>
           );
         })}
       </div>

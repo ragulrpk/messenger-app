@@ -197,7 +197,7 @@ export default function Login({ admin = false }) {
           </p>
           <Field
             id="newPassword"
-            label="New password (at least 8 characters)"
+            label="New password (8+ characters, uppercase, number and symbol; no dots or spaces)"
             type="password"
             revealLabel="new password"
             autoComplete="new-password"
@@ -236,13 +236,10 @@ export default function Login({ admin = false }) {
           </div>
         </form>
       )}
-      <nav className="signin-links" aria-label="Other sign-in options">
-        <Link to="/forgot-password">Forgot password?</Link>
-        {admin ? (
-          <Link to="/login">Employee sign-in</Link>
-        ) : (
-          <Link to="/admin/login">Administrator sign-in</Link>
-        )}
+      <nav className="signin-links" aria-label="Account recovery">
+        <Link to={admin ? "/admin/forgot-password" : "/forgot-password"}>
+          Forgot password?
+        </Link>
       </nav>
       <footer className="signin-footer">
         Need an account? Contact your administrator.

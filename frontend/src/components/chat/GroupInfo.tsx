@@ -101,8 +101,9 @@ export default function GroupInfo({
             </span>
             <h2>{c.name}</h2>
             <p>
-              {count} members ·{" "}
-              {members?.filter((m) => m.role === "admin").length ?? "…"} admins
+              {count} members
+              {admin &&
+                ` · ${members?.filter((m) => m.role === "admin").length ?? "…"} admins`}
             </p>
           </div>
           <span className="group-role-badge">
@@ -227,11 +228,13 @@ export default function GroupInfo({
                         </strong>
                         <small>@{m.username}</small>
                       </span>
-                      <span
-                        className={`group-role-badge ${m.role === "member" ? "group-role-member" : ""}`}
-                      >
-                        {m.role === "admin" ? "Admin" : "Member"}
-                      </span>
+                      {admin && (
+                        <span
+                          className={`group-role-badge ${m.role === "member" ? "group-role-member" : ""}`}
+                        >
+                          {m.role === "admin" ? "Admin" : "Member"}
+                        </span>
+                      )}
                       {admin && m.id !== userId && (
                         <span className="group-member-actions">
                           <button
@@ -279,7 +282,7 @@ export default function GroupInfo({
             </div>
             {admin && members && (
               <div className="group-card group-add-card">
-                <h3>Add people</h3>
+                <h3>Add User</h3>
                 <p>Invite someone to join the conversation.</p>
                 <PeoplePicker
                   id="group-add-people"

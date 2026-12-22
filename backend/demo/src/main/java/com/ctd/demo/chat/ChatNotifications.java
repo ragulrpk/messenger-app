@@ -74,6 +74,7 @@ public class ChatNotifications {
                 + "JOIN chat_members cm ON cm.conversation_id=c.id AND cm.user_id=n.user_id AND cm.left_at IS NULL "
                 + "JOIN app_users sender ON sender.id=m.sender_id LEFT JOIN chat_files f ON f.id=m.file_id "
                 + "WHERE n.user_id=? AND n.position>? AND n.position<=? AND m.deleted_at IS NULL "
+                + "AND " + ChatRepository.recentMessage("m") + " "
                 + "AND m.sequence>cm.history_from_sequence AND (n.mentioned=true OR m.sequence>cm.last_read_sequence) "
                 + "AND (cm.muted=false OR n.mentioned=true) AND NOT EXISTS "
                 + "(SELECT 1 FROM chat_message_hidden h WHERE h.message_id=m.id AND h.user_id=n.user_id) "

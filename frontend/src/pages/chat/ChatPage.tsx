@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Brand from "../../components/Brand";
 import ChatSettings from "../../components/chat/ChatSettings";
 import ChatSidebar from "../../components/chat/ChatSidebar";
+import { ChatTagsProvider } from "../../components/chat/ChatTags";
 import SharedFiles from "../../components/chat/SharedFiles";
 import MessageSearch from "../../components/chat/MessageSearch";
 import ClearChatDialog from "../../components/chat/ClearChatDialog";
@@ -78,6 +79,16 @@ export default function ChatPage({
   } | null>(null);
   const [status, setStatus] = useState<PresenceStatus>("online");
   const [note, setNote] = useState("");
+  const [noteWindow, setNoteWindow] = useState<{
+    noteStartsAt?: string | null;
+    noteEndsAt?: string | null;
+  }>({});
+  const [noteTime, setNoteTime] = useState(() => Date.now());
+  useEffect(() => {
+    if (!noteWindow.noteStartsAt && !noteWindow.noteEndsAt) return;
+    const timer = window.setInterval(() => setNoteTime(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [noteWindow.noteStartsAt, noteWindow.noteEndsAt]);
   const [presenceError, setPresenceError] = useState("");
   const [openError, setOpenError] = useState("");
   const [opening, setOpening] = useState(false);
@@ -132,24 +143,36 @@ export default function ChatPage({
         if (version !== presenceVersion.current) return;
         setStatus(saved.status);
         setNote(saved.note);
+        setNoteTime(Date.now());
+        setNoteWindow({
+          noteStartsAt: saved.noteStartsAt,
+          noteEndsAt: saved.noteEndsAt,
+        });
       })
       .catch(() => {
         // Keep the default status; saving a change will report any problem.
       });
   }, []);
   // Show a status or note change at once and save it for the user's contacts.
-  async function savePresence(nextStatus: PresenceStatus, nextNote: string) {
+  async function savePresence(
+    nextStatus: PresenceStatus,
+    nextNote: string,
+    window = noteWindow,
+  ) {
     const version = ++presenceVersion.current;
-    const previous = { status, note };
+    const previous = { status, note, noteWindow };
     setStatus(nextStatus);
     setNote(nextNote);
+    setNoteTime(Date.now());
+    setNoteWindow(window);
     setPresenceError("");
     try {
-      await updatePresence({ status: nextStatus, note: nextNote });
+      await updatePresence({ status: nextStatus, note: nextNote, ...window });
     } catch (error) {
       if (version !== presenceVersion.current) return;
       setStatus(previous.status);
       setNote(previous.note);
+      setNoteWindow(previous.noteWindow);
       setPresenceError((error as Error).message);
     }
   }
@@ -167,10 +190,21 @@ export default function ChatPage({
       document.title = document.title.replace(badge, "");
     };
   }, [unreadTotal]);
-  const profile = { ...user, online: chat.connected, status, note };
+  const profile = {
+    ...user,
+    online: chat.connected,
+    status,
+    note,
+    ...noteWindow,
+  };
+  const showNote =
+    (!noteWindow.noteStartsAt ||
+      Date.parse(noteWindow.noteStartsAt) <= noteTime) &&
+    (!noteWindow.noteEndsAt || Date.parse(noteWindow.noteEndsAt) > noteTime);
   const selected = conversations.find((c) => c.id === selectedId && !c.hidden);
   // Load the open group's members, again whenever its membership changes.
-  const openGroupId = selected?.type === "GROUP" ? selected.id : null;
+  const openGroupId =
+    selected?.type === "GROUP" && !selected.left ? selected.id : null;
   const openGroupSize = selected?.memberCount;
   useEffect(() => {
     if (!openGroupId) return;
@@ -315,12 +349,13 @@ export default function ChatPage({
   }
   // Nobody posts in an archived group; in an announcement group only admins do.
   function canPost(c: Conversation) {
-    return !c.archived && (!c.adminsOnly || c.role === "admin");
+    return !c.left && !c.archived && (!c.adminsOnly || c.role === "admin");
   }
   // Wire one conversation's message menus to replies, edits, and server actions.
   function messageHandlers(id: string): MessageHandlers {
     const conversation = conversations.find((c) => c.id === id);
     return {
+      readOnly: conversation?.left === true,
       onReply:
         conversation && !canPost(conversation)
           ? undefined
@@ -383,233 +418,249 @@ export default function ChatPage({
       }));
   }
   return (
-    <div className={`messenger-chat ${selected ? "has-selection" : ""}`}>
-      <header className="messenger-topbar">
-        <Brand />
-        <span>Your team, in sync.</span>
-        <ChatSettings
-          signOut={signOut}
-          signingOut={signingOut}
-          logoutError={logoutError}
-          user={profile}
-          onStatusChange={(value) => void savePresence(value, note)}
-          onNoteChange={(value) => void savePresence(status, value)}
-          presenceError={presenceError}
-        />
-      </header>
-      <div className="messenger-columns">
-        <ChatSidebar
-          user={profile}
-          conversations={conversations}
-          selectedId={selectedId}
-          query={query}
-          onQuery={setQuery}
-          onSelect={select}
-          onResult={openResult}
-          onNewGroup={() => setCreatingGroup(true)}
-          groupPanel={
-            creatingGroup && (
-              <NewGroup
-                onCreate={createNewGroup}
-                onCancel={() => setCreatingGroup(false)}
-              />
-            )
-          }
-          onAction={action}
-          loading={chat.listLoading}
-          error={chat.listError}
-          onRetry={() => void chat.refreshList()}
-          onMore={
-            chat.nextCursor === null
-              ? undefined
-              : () => void chat.refreshList(chat.nextCursor!)
-          }
-          opening={opening}
-          openError={openError}
-          actionError={chat.actionError}
-        />
-        <main className="conversation-main">
-          {selected ? (
-            <>
-              <ChatHeader
-                conversation={selected}
-                onBack={() => setSelectedId(null)}
-                onAction={action}
-                onGroupInfo={() => setGroupInfo(!groupInfo)}
-                clearing={clearingId === selected.id}
-                onClearChat={() =>
-                  setClearTarget({ id: selected.id, name: selected.name })
-                }
-                onSharedFiles={() => {
-                  setSearchId(null);
-                  setFilesId(filesId === selected.id ? null : selected.id);
-                }}
-                searching={searchId === selected.id}
-                onSearch={() => {
-                  setFilesId(null);
-                  setSearchId(searchId === selected.id ? null : selected.id);
-                }}
-              />
-              <div className="conversation-workspace">
-                <div className="conversation-thread">
-                  {groupInfo && selected.type === "GROUP" && (
-                    <GroupInfo
-                      // Distinct from the composer's key: siblings with the same key
-                      // stop React from removing this panel when it closes.
-                      key={`group-info-${selected.id}`}
-                      conversation={selected}
-                      userId={user.id}
-                      onChanged={() => void chat.refreshList()}
-                      onLeave={async () => {
-                        await chat.leave(selected.id);
-                        setGroupInfo(false);
-                        setSelectedId(null);
-                      }}
-                      onClose={() => setGroupInfo(false)}
-                    />
-                  )}
-                  {state?.error && (
-                    <p className="messaging-notice" role="alert">
-                      {state.error} Retrying automatically.
-                    </p>
-                  )}
-                  {!state?.loaded ? (
-                    <p className="messaging-notice" role="status">
-                      {state?.error
-                        ? "Message history is unavailable."
-                        : "Loading messages…"}
-                    </p>
-                  ) : (
-                    <MessageList
-                      key={`messages-${selected.id}`}
-                      onVisible={chat.readVisible}
-                      hasOlder={state?.older}
-                      loadingOlder={state?.loading}
-                      onOlder={() => void chat.older(selected.id)}
-                      jumpTo={jumpTo}
-                      showTimestamps
-                      conversation={selected}
-                      userId={user.id}
-                      forwardTargets={conversations
-                        .filter(
-                          (c) =>
-                            !c.hidden && c.id !== selected.id && canPost(c),
-                        )
-                        .map((c) => ({ id: c.id, name: c.name }))}
-                      handlers={messageHandlers(selected.id)}
-                      username={user.username}
-                    />
-                  )}
-                  {chat.isTyping && (
-                    <p className="messaging-notice" role="status">
-                      {selected.type === "GROUP" ? "Someone" : selected.name} is
-                      typing…
-                    </p>
-                  )}
-                  {messageNotice && (
-                    <p
-                      className="messaging-notice"
-                      role={messageNotice.error ? "alert" : "status"}
-                    >
-                      {messageNotice.text}
-                    </p>
-                  )}
-                  {!canPost(selected) ? (
-                    <p
-                      className="messaging-notice announcement-notice"
-                      role="status"
-                    >
-                      {selected.archived
-                        ? "An administrator archived this group. You can read it, but no new messages can be sent."
-                        : "Only admins can send messages in this group."}
-                    </p>
-                  ) : (
-                    <MessageComposer
-                      key={selected.id}
-                      name={selected.name}
-                      draft={drafts[selected.id] ?? ""}
-                      files={files[selected.id] ?? []}
-                      context={contexts[selected.id] ?? null}
-                      onCancelContext={() => {
-                        if (contexts[selected.id]?.kind === "edit")
+    <ChatTagsProvider key={user.id}>
+      <div className={`messenger-chat ${selected ? "has-selection" : ""}`}>
+        <header className="messenger-topbar">
+          <Brand />
+          <span>Your team, in sync.</span>
+          <ChatSettings
+            signOut={signOut}
+            signingOut={signingOut}
+            logoutError={logoutError}
+            user={profile}
+            onStatusChange={(value) => void savePresence(value, note)}
+            onNoteChange={(value, startsAt, endsAt) =>
+              void savePresence(status, value, {
+                noteStartsAt: startsAt,
+                noteEndsAt: endsAt,
+              })
+            }
+            presenceError={presenceError}
+          />
+        </header>
+        <div className="messenger-columns">
+          <ChatSidebar
+            user={{ ...profile, note: showNote ? note : "" }}
+            conversations={conversations}
+            selectedId={selectedId}
+            query={query}
+            onQuery={setQuery}
+            onSelect={select}
+            onResult={openResult}
+            onNewGroup={() => setCreatingGroup(true)}
+            groupPanel={
+              creatingGroup && (
+                <NewGroup
+                  onCreate={createNewGroup}
+                  onCancel={() => setCreatingGroup(false)}
+                />
+              )
+            }
+            onAction={action}
+            loading={chat.listLoading}
+            error={chat.listError}
+            onRetry={() => void chat.refreshList()}
+            onMore={
+              chat.nextCursor === null
+                ? undefined
+                : () => void chat.refreshList(chat.nextCursor!)
+            }
+            opening={opening}
+            openError={openError}
+            actionError={chat.actionError}
+          />
+          <main className="conversation-main">
+            {selected ? (
+              <>
+                <ChatHeader
+                  conversation={selected}
+                  onBack={() => setSelectedId(null)}
+                  onAction={action}
+                  onGroupInfo={
+                    selected.left ? undefined : () => setGroupInfo(!groupInfo)
+                  }
+                  clearing={clearingId === selected.id}
+                  onClearChat={
+                    selected.left
+                      ? undefined
+                      : () =>
+                          setClearTarget({
+                            id: selected.id,
+                            name: selected.name,
+                          })
+                  }
+                  onSharedFiles={() => {
+                    setSearchId(null);
+                    setFilesId(filesId === selected.id ? null : selected.id);
+                  }}
+                  searching={searchId === selected.id}
+                  onSearch={() => {
+                    setFilesId(null);
+                    setSearchId(searchId === selected.id ? null : selected.id);
+                  }}
+                />
+                <div className="conversation-workspace">
+                  <div className="conversation-thread">
+                    {groupInfo && selected.type === "GROUP" && (
+                      <GroupInfo
+                        // Distinct from the composer's key: siblings with the same key
+                        // stop React from removing this panel when it closes.
+                        key={`group-info-${selected.id}`}
+                        conversation={selected}
+                        userId={user.id}
+                        onChanged={() => void chat.refreshList()}
+                        onLeave={async () => {
+                          await chat.leave(selected.id);
+                          setGroupInfo(false);
+                        }}
+                        onClose={() => setGroupInfo(false)}
+                      />
+                    )}
+                    {state?.error && (
+                      <p className="messaging-notice" role="alert">
+                        {state.error} Retrying automatically.
+                      </p>
+                    )}
+                    {!state?.loaded ? (
+                      <p className="messaging-notice" role="status">
+                        {state?.error
+                          ? "Message history is unavailable."
+                          : "Loading messages…"}
+                      </p>
+                    ) : (
+                      <MessageList
+                        key={`messages-${selected.id}`}
+                        onVisible={chat.readVisible}
+                        hasOlder={state?.older}
+                        loadingOlder={state?.loading}
+                        onOlder={() => void chat.older(selected.id)}
+                        jumpTo={jumpTo}
+                        showTimestamps
+                        conversation={selected}
+                        userId={user.id}
+                        forwardTargets={conversations
+                          .filter(
+                            (c) =>
+                              !c.hidden && c.id !== selected.id && canPost(c),
+                          )
+                          .map((c) => ({ id: c.id, name: c.name }))}
+                        handlers={messageHandlers(selected.id)}
+                        username={user.username}
+                      />
+                    )}
+                    {chat.isTyping && (
+                      <p className="messaging-notice" role="status">
+                        {selected.type === "GROUP" ? "Someone" : selected.name}{" "}
+                        is typing…
+                      </p>
+                    )}
+                    {messageNotice && (
+                      <p
+                        className="messaging-notice"
+                        role={messageNotice.error ? "alert" : "status"}
+                      >
+                        {messageNotice.text}
+                      </p>
+                    )}
+                    {!canPost(selected) ? (
+                      <p
+                        className="messaging-notice announcement-notice"
+                        role="status"
+                      >
+                        {selected.left
+                          ? "You left this group. You can view its earlier messages and files."
+                          : selected.archived
+                            ? "An administrator archived this group. You can read it, but no new messages can be sent."
+                            : "Only admins can send messages in this group."}
+                      </p>
+                    ) : (
+                      <MessageComposer
+                        key={selected.id}
+                        name={selected.name}
+                        draft={drafts[selected.id] ?? ""}
+                        files={files[selected.id] ?? []}
+                        context={contexts[selected.id] ?? null}
+                        onCancelContext={() => {
+                          if (contexts[selected.id]?.kind === "edit")
+                            setDrafts((previous) => ({
+                              ...previous,
+                              [selected.id]: "",
+                            }));
+                          setContexts((previous) => ({
+                            ...previous,
+                            [selected.id]: null,
+                          }));
+                        }}
+                        onFilesChange={(picked) =>
+                          setFiles((previous) => ({
+                            ...previous,
+                            [selected.id]: picked,
+                          }))
+                        }
+                        pending={chat.sending[selected.id] ?? false}
+                        error={chat.sendErrors[selected.id] ?? ""}
+                        disabled={!state?.loaded}
+                        onBlur={() => chat.updateTyping(false)}
+                        onDraftChange={(value) => {
+                          chat.updateTyping(value.trim().length > 0);
                           setDrafts((previous) => ({
                             ...previous,
-                            [selected.id]: "",
+                            [selected.id]: value,
                           }));
-                        setContexts((previous) => ({
-                          ...previous,
-                          [selected.id]: null,
-                        }));
-                      }}
-                      onFilesChange={(picked) =>
-                        setFiles((previous) => ({
-                          ...previous,
-                          [selected.id]: picked,
-                        }))
-                      }
-                      pending={chat.sending[selected.id] ?? false}
-                      error={chat.sendErrors[selected.id] ?? ""}
-                      disabled={!state?.loaded}
-                      onBlur={() => chat.updateTyping(false)}
-                      onDraftChange={(value) => {
-                        chat.updateTyping(value.trim().length > 0);
-                        setDrafts((previous) => ({
-                          ...previous,
-                          [selected.id]: value,
-                        }));
-                      }}
-                      onSend={(text) => void send(selected.id, text)}
-                      mentionable={(groupMembers[selected.id] ?? []).filter(
-                        (m) => m.id !== user.id,
-                      )}
+                        }}
+                        onSend={(text) => void send(selected.id, text)}
+                        mentionable={(groupMembers[selected.id] ?? []).filter(
+                          (m) => m.id !== user.id,
+                        )}
+                      />
+                    )}
+                  </div>
+                  {filesId === selected.id && (
+                    <SharedFiles
+                      key={`files-${selected.id}-${selected.historyFromSequence ?? 0}`}
+                      conversationId={selected.id}
+                      name={selected.name}
+                      onClose={() => setFilesId(null)}
+                      onSelect={(message) => void jumpToMessage(message)}
+                    />
+                  )}
+                  {searchId === selected.id && (
+                    <MessageSearch
+                      key={`search-${selected.id}-${selected.historyFromSequence ?? 0}`}
+                      conversationId={selected.id}
+                      name={selected.name}
+                      onSelect={(message) => void jumpToMessage(message)}
+                      activeId={jumpTo?.id}
+                      onClose={() => setSearchId(null)}
                     />
                   )}
                 </div>
-                {filesId === selected.id && (
-                  <SharedFiles
-                    key={`files-${selected.id}-${selected.historyFromSequence ?? 0}`}
-                    conversationId={selected.id}
-                    name={selected.name}
-                    onClose={() => setFilesId(null)}
-                    onSelect={(message) => void jumpToMessage(message)}
-                  />
-                )}
-                {searchId === selected.id && (
-                  <MessageSearch
-                    key={`search-${selected.id}-${selected.historyFromSequence ?? 0}`}
-                    conversationId={selected.id}
-                    name={selected.name}
-                    onSelect={(message) => void jumpToMessage(message)}
-                    activeId={jumpTo?.id}
-                    onClose={() => setSearchId(null)}
-                  />
-                )}
-              </div>
-            </>
-          ) : (
-            <EmptyChatState />
-          )}
-          <p className="chat-preview-notice">
-            Messages, pins, mutes, read markers, your status and your note are
-            saved to your account and refresh automatically.
-          </p>
-        </main>
-      </div>
-      {clearTarget && (
-        <ClearChatDialog
-          name={clearTarget.name}
-          pending={clearingId !== null}
-          onCancel={() => {
-            if (!clearBusy.current) setClearTarget(null);
-          }}
-          onConfirm={() => void clearConversation()}
-        />
-      )}
-      {clearToast && (
-        <div className="chat-toast" role="status" aria-live="polite">
-          <span aria-hidden="true">✓</span> Chat is cleared
+              </>
+            ) : (
+              <EmptyChatState />
+            )}
+            <p className="chat-preview-notice">
+              Messages, pins, mutes, read markers, your status and your note are
+              saved to your account and refresh automatically.
+            </p>
+          </main>
         </div>
-      )}
-    </div>
+        {clearTarget && (
+          <ClearChatDialog
+            name={clearTarget.name}
+            pending={clearingId !== null}
+            onCancel={() => {
+              if (!clearBusy.current) setClearTarget(null);
+            }}
+            onConfirm={() => void clearConversation()}
+          />
+        )}
+        {clearToast && (
+          <div className="chat-toast" role="status" aria-live="polite">
+            <span aria-hidden="true">✓</span> Chat is cleared
+          </div>
+        )}
+      </div>
+    </ChatTagsProvider>
   );
 }

@@ -1,5 +1,9 @@
 import { getNotifications } from "./chatService";
 import {
+  enableMessageSoundOnInteraction,
+  playMessageSound,
+} from "./messageSound";
+import {
   bindNotificationAccount,
   configureBackgroundNotifications,
   notify,
@@ -20,6 +24,7 @@ export function connectNotifications(
   let lastRefresh = 0;
   let settle: number | undefined;
   const ready = bindNotificationAccount(userId);
+  const stopSound = enableMessageSoundOnInteraction(userId);
   function savedCursor() {
     try {
       const saved = window.localStorage.getItem(storageKey);
@@ -39,6 +44,7 @@ export function connectNotifications(
       if (!active) return;
       for (const item of page.notifications) {
         if (item.userId !== userId || item.position <= (cursor ?? 0)) continue;
+        playMessageSound(userId);
         const current = context();
         if (!(
           current.watching &&
@@ -125,6 +131,7 @@ export function connectNotifications(
     },
     close() {
       active = false;
+      stopSound();
       window.clearInterval(timer);
       window.clearTimeout(settle);
       window.removeEventListener("online", refresh);

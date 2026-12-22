@@ -3,7 +3,6 @@ package com.ctd.demo.admin;
 import com.ctd.demo.user.EmployeeFields;
 import java.io.IOException;
 import java.io.Reader;
-import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -78,8 +77,13 @@ public class EmployeeImport {
                 String email = EmployeeFields.email(cell(cells, header, "email"));
                 String mobile = EmployeeFields.mobile(cell(cells, header, "mobile"));
                 String password = passwords ? cell(cells, header, "password") : "";
-                if (password.getBytes(StandardCharsets.UTF_8).length > 72)
-                    throw new IllegalArgumentException("Password must be 72 UTF-8 bytes or fewer.");
+                if (!password.isEmpty()) {
+                    try {
+                        com.ctd.demo.auth.PasswordChangeService.validateNewPassword(password);
+                    } catch (com.ctd.demo.auth.PasswordChangeRejected rejection) {
+                        throw new IllegalArgumentException(rejection.getMessage());
+                    }
+                }
                 var row = new Row(line, loginId, gpf, EmployeeFields.name(cell(cells, header, "name")), email, mobile,
                         EmployeeFields.cadre(cell(cells, header, "cadre")), password.isEmpty() ? null : password);
                 taken.claim(row);
@@ -118,7 +122,7 @@ public class EmployeeImport {
         var hashes = new HashMap<Integer, String>();
         byte[] random = new byte[24];
         RANDOM.nextBytes(random);
-        String unknown = encoder.encode(Base64.getEncoder().encodeToString(random));
+        String unknown = encoder.encode(Base64.getEncoder().encodeToString(random) + "A7!");
         try (var pool = Executors.newFixedThreadPool(Math.max(1, Runtime.getRuntime().availableProcessors()))) {
             var pending = new HashMap<Integer, Future<String>>();
             for (var row : rows) {

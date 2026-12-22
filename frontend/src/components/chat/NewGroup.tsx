@@ -62,7 +62,7 @@ export default function NewGroup({
         Announcement group: only admins can send messages
       </label>
       {members.length > 0 && (
-        <ul className="group-chips" aria-label="Chosen people">
+        <ul className="group-chips" aria-label="Chosen users">
           {members.map((m) => (
             <li key={m.id}>
               {m.name}

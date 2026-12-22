@@ -63,7 +63,8 @@ class MessageConcurrencyTests {
     @Test void anEditWaitingBehindAnUnsendCannotRestoreDeletedText() throws Exception {
         UUID id=chat.direct("alice",bob).id(); var message=chat.send("alice",id,UUID.randomUUID(),"Original");
         rejected(compete(id,()->chat.edit("alice",message.id(),"Restored"),()->chat.delete("alice",message.id(),true)),410);
-        assertThat(db.queryForObject("SELECT body FROM chat_messages WHERE id=?",String.class,message.id())).isEmpty();
+        assertThat(db.queryForObject("SELECT body FROM chat_messages WHERE id=?",String.class,message.id())).isEqualTo("Original");
+        assertThat(chat.history("alice",id,null,null).messages().getFirst().text()).isEmpty();
     }
     @Test void aReactionWaitingBehindAnUnsendCannotRecreateReactions() throws Exception {
         UUID id=chat.direct("alice",bob).id(); var message=chat.send("alice",id,UUID.randomUUID(),"Original");

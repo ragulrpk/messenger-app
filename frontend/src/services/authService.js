@@ -136,6 +136,7 @@ function readUser(data) {
   // 2026-09-23: This flag controls navigation only; the server independently authorizes every reset.
   if (typeof data.user.administrator === "boolean")
     profile.administrator = data.user.administrator;
+  if (data.user.investigator === true) profile.investigator = true;
   // A temporary password allows nothing but choosing a new one (the server enforces it).
   if (data.user.mustChangePassword === true) profile.mustChangePassword = true;
   // When an administrator last reset the password, so the owner always learns of it.

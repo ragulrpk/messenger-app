@@ -93,6 +93,15 @@ class ChatFileTests {
     }
 
     @Test
+    void videoUploadsAreRejectedAndFileRetentionIsThirtyDays() throws Exception {
+        String id = direct();
+        upload("alice", id, UUID.randomUUID(), "clip.mp4", PDF).andExpect(status().isUnsupportedMediaType());
+        upload("alice", id, UUID.randomUUID(), "CLIP.MOV", PDF).andExpect(status().isUnsupportedMediaType());
+        assertThat(properties.retention()).isEqualTo(java.time.Duration.ofDays(30));
+        assertThat(storedFiles()).isZero();
+    }
+
+    @Test
     void sharedFilesArePaginatedAndClearingPreservesOtherMembersDownloads() throws Exception {
         String id = direct();
         for (int i = 0; i < 52; i++) upload("alice", id, UUID.randomUUID(), "report-" + i + ".pdf", PDF).andExpect(status().isOk());
@@ -127,6 +136,14 @@ class ChatFileTests {
         chat.delete("eve", UUID.fromString(messageId), false);
         mvc.perform(get(path).with(user("eve"))).andExpect(jsonPath("$.messages.length()").value(0));
         mvc.perform(get(path).with(user("alice"))).andExpect(jsonPath("$.messages.length()").value(2));
+        String oldFile = JsonPath.read(uploaded.getResponse().getContentAsString(), "$.attachment.id");
+        chat.leave("alice", id);
+        var newer = upload("bob", id.toString(), UUID.randomUUID(), "after-leaving.pdf", PDF)
+                .andExpect(status().isOk()).andReturn();
+        String newFile = JsonPath.read(newer.getResponse().getContentAsString(), "$.attachment.id");
+        mvc.perform(get(path).with(user("alice"))).andExpect(jsonPath("$.messages.length()").value(2));
+        mvc.perform(get(API + "/files/" + oldFile).with(user("alice"))).andExpect(status().isOk());
+        mvc.perform(get(API + "/files/" + newFile).with(user("alice"))).andExpect(status().isNotFound());
     }
 
     @Test

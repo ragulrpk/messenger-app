@@ -10,7 +10,8 @@ import "./Login.css";
 
 // Forgot password: the person enters their login ID and chooses a new
 // password, which signs out every other session.
-export default function ForgotPassword() {
+export default function ForgotPassword({ admin = false }) {
+  const loginPath = admin ? "/admin/login" : "/login";
   const [loginId, setLoginId] = useState("");
   const [started, setStarted] = useState(false);
   const [values, setValues] = useState({
@@ -51,7 +52,11 @@ export default function ForgotPassword() {
   async function start(event) {
     event.preventDefault();
     if (!loginId.trim()) {
-      setErrors({ loginId: "Enter your GPF number or username." });
+      setErrors({
+        loginId: admin
+          ? "Enter your administrator username."
+          : "Enter your GPF number or username.",
+      });
       return;
     }
     await run(async () => {
@@ -75,7 +80,11 @@ export default function ForgotPassword() {
   return (
     <SignInFrame
       title="Reset your password"
-      subtitle="Enter your GPF number or username, then choose a new password."
+      subtitle={
+        admin
+          ? "Enter your administrator username, then choose a new password."
+          : "Enter your GPF number or username, then choose a new password."
+      }
     >
       {done ? (
         <div className="signin-form">
@@ -83,7 +92,7 @@ export default function ForgotPassword() {
             Your password was changed and you were signed out everywhere. Sign
             in with your new password.
           </p>
-          <Link className="signin-submit" to="/login">
+          <Link className="signin-submit" to={loginPath}>
             Sign in <span aria-hidden="true">→</span>
           </Link>
         </div>
@@ -96,7 +105,7 @@ export default function ForgotPassword() {
         >
           <Field
             id="loginId"
-            label="GPF number or username"
+            label={admin ? "Administrator username" : "GPF number or username"}
             autoComplete="username"
             value={loginId}
             onChange={change}
@@ -122,7 +131,7 @@ export default function ForgotPassword() {
         >
           <Field
             id="newPassword"
-            label="New password (at least 8 characters)"
+            label="New password (8+ characters, uppercase, number and symbol; no dots or spaces)"
             type="password"
             revealLabel="new password"
             autoComplete="new-password"
@@ -156,7 +165,7 @@ export default function ForgotPassword() {
         </form>
       )}
       <nav className="signin-links" aria-label="Other sign-in options">
-        <Link to="/login">Back to sign-in</Link>
+        <Link to={loginPath}>Back to sign-in</Link>
       </nav>
     </SignInFrame>
   );

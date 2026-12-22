@@ -13,7 +13,7 @@ public class CodeMailer {
     private final String product;
 
     public CodeMailer(JavaMailSender mail, @Value("${app.mail.from}") String from,
-            @Value("${app.mail.product-name:Let's Talk}") String product) {
+            @Value("${app.mail.product-name:CTgram}") String product) {
         this.mail = mail;
         this.from = from;
         this.product = product;

@@ -7,18 +7,23 @@ import "./App.css";
 import App from "./App.jsx";
 import { initializeTheme } from "./context/theme";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import SingleTab from "./components/SingleTab.jsx";
+import { claimTab } from "./components/tabLock";
 import "./theme.css";
 
 initializeTheme();
+claimTab();
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <ErrorBoundary>
-      <BrowserRouter>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </BrowserRouter>
+      <SingleTab>
+        <BrowserRouter>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </BrowserRouter>
+      </SingleTab>
     </ErrorBoundary>
   </StrictMode>,
 );

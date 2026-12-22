@@ -2,6 +2,7 @@ export type ConversationType = "DIRECT" | "GROUP";
 export type PresenceStatus = "online" | "offline" | "meeting" | "busy";
 export interface UserProfile {
   administrator?: boolean;
+  investigator?: boolean;
   // The password is temporary and must be replaced before anything else works.
   mustChangePassword?: boolean;
   // When an administrator last reset the password (ISO time), if ever.
@@ -26,6 +27,8 @@ export interface User extends UserProfile {
   avatarUrl?: string;
   status?: PresenceStatus;
   note?: string;
+  noteStartsAt?: string | null;
+  noteEndsAt?: string | null;
 }
 export interface Group {
   id: string;
@@ -60,6 +63,7 @@ export interface ChatMention {
 // The quoted message shown above a reply.
 export interface ChatReply {
   id: string;
+  sentAt?: string;
   senderName: string;
   text: string;
   attachmentName: string | null;
@@ -84,6 +88,7 @@ export interface Conversation {
   targetId: string | null;
   name: string;
   pinned: boolean;
+  favorite?: boolean;
   unread: number;
   muted: boolean;
   hidden: boolean;
@@ -104,12 +109,20 @@ export interface Conversation {
   adminsOnly?: boolean;
   // Archived by an administrator: history stays readable, nobody can post.
   archived?: boolean;
+  left?: boolean;
 }
-export type ConversationAction = "pin" | "read" | "mute" | "remove";
+export type ConversationAction =
+  "pin" | "read" | "mute" | "remove" | "favorite";
+export type ConversationFilter = "all" | "unread" | "favorite" | "groups";
+export interface ChatTag {
+  id: string;
+  name: string;
+  conversationIds: string[];
+}
 export type GroupRole = "admin" | "member";
 export interface GroupMember {
   id: string;
   username: string;
   name: string;
-  role: GroupRole;
+  role: GroupRole | null;
 }

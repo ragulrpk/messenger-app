@@ -242,6 +242,12 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
   const typingRequests = [];
   const uploads = [];
   const preferenceRequests = [];
+  const tagRequests = [];
+  let customTags = Array.from({ length: 9 }, (_, index) => ({
+    id: `tag-${index}`,
+    name: `Tag ${index + 1}`,
+    conversationIds: [],
+  }));
   const readRequests = [];
   const presenceRequests = [];
   let saved = { pinned: false, muted: false, hidden: false, unread: 0 };
@@ -284,6 +290,33 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
   globalThis.fetch = async (url, options = {}) => {
     assert.equal(options.credentials, "include");
     const route = new URL(url, "http://localhost");
+    if (route.pathname.endsWith("/tags")) {
+      if (actor !== "alice") return response([]);
+      if (options.method === "POST") {
+        const { name } = JSON.parse(options.body);
+        customTags = [
+          ...customTags,
+          { id: "work-tag", name, conversationIds: [] },
+        ];
+      }
+      return response(customTags);
+    }
+    if (
+      route.pathname.includes("/tags/") &&
+      route.pathname.includes("/conversations/")
+    ) {
+      const [, tag, id] = route.pathname.match(
+        /\/tags\/([^/]+)\/conversations\/([^/]+)$/,
+      );
+      const { assigned } = JSON.parse(options.body);
+      tagRequests.push({ tag, id, assigned });
+      customTags = customTags.map((item) =>
+        item.id === tag
+          ? { ...item, conversationIds: assigned ? [id] : [] }
+          : item,
+      );
+      return response(customTags);
+    }
     if (route.pathname.endsWith("/notifications")) {
       for (const [message, row] of [
         ...messages.map((m) => [m, conversation()]),
@@ -346,6 +379,9 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
       );
     }
     if (route.pathname.endsWith("/users")) {
+      // An empty search is the sidebar's list of everyone.
+      if (!route.searchParams.get("q").trim())
+        return response([{ id: "bob", username: "bob", name: "Bob" }]);
       assert.equal(route.searchParams.get("q").trim().toLowerCase(), "bob");
       return response([{ id: "bob", username: "bob", name: "Bob" }]);
     }
@@ -428,7 +464,9 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
       }
       const id = groupPath.split("/")[0];
       if (groupPath.endsWith("/leave")) {
-        groups = groups.filter((g) => g.id !== id);
+        groups = groups.map((g) =>
+          g.id === id ? { ...g, left: true, role: "member" } : g,
+        );
         return response({ left: true });
       }
       if (groupPath.endsWith("/remove")) {
@@ -513,13 +551,19 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
         text: options.body.get("text"),
         senderId: "alice",
         senderName: "Alice",
-        sentAt: "2026-09-11T12:00:00Z",
+        sentAt: new Date().toISOString(),
         attachment: attachments[0],
         attachments,
       };
       messages.push(message);
       return response(message);
     }
+    if (/\/messages\/[^/]+\/receipts$/.test(route.pathname))
+      return response({
+        sent: [{ id: "eve", name: "Eve" }],
+        delivered: [],
+        readBy: [{ id: "bob", name: "Bob" }],
+      });
     const messageAction =
       /\/messages\/([^/]+)\/(edit|delete|reaction|forward)$/.exec(
         route.pathname,
@@ -565,7 +609,7 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
           text: body.text,
           senderId: "alice",
           senderName: "Alice",
-          sentAt: "2026-09-11T10:00:00Z",
+          sentAt: new Date().toISOString(),
         };
         messages.push(message);
       }
@@ -888,6 +932,65 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
       null,
       "pinned rows are not labelled again under the PINNED heading",
     );
+    await click('.conversation-row [aria-label="Actions for Bob"]');
+    await click(
+      [...document.querySelectorAll(".action-popover button")].find(
+        (b) => b.textContent === "Add to Favorites",
+      ),
+    );
+    assert.deepEqual(preferenceRequests.at(-1), { favorite: true });
+    await click(
+      [...document.querySelectorAll(".chat-filters button")].find((b) =>
+        b.textContent.includes("New tag"),
+      ),
+    );
+    await input(document.getElementById("new-chat-tag"), "Work");
+    await click(document.querySelector(".chat-tag-form button[type=submit]"));
+    await click('.conversation-row [aria-label="Actions for Bob"]');
+    assert.equal(
+      [...document.querySelectorAll(".action-popover button")].filter((b) =>
+        /^Add to Tag \d+$/.test(b.textContent),
+      ).length,
+      9,
+    );
+    await click(
+      [...document.querySelectorAll(".action-popover button")].find(
+        (b) => b.textContent === "Add to Work",
+      ),
+    );
+    assert.deepEqual(tagRequests.at(-1), {
+      tag: "work-tag",
+      id: conversation().id,
+      assigned: true,
+    });
+    await renderUser("alice", "reload-tags");
+    await click(
+      [...document.querySelectorAll(".chat-filters button")].find((b) =>
+        b.textContent.startsWith("Favorites"),
+      ),
+    );
+    assert.equal(document.querySelector('[aria-label="PINNED"]'), null);
+    assert.equal(
+      document.querySelector(
+        '[aria-label="Favorites"].conversation-section strong',
+      ).textContent,
+      "Bob",
+    );
+    await click(
+      [...document.querySelectorAll(".chat-filters button")].find((b) =>
+        b.textContent.startsWith("Work"),
+      ),
+    );
+    assert.equal(
+      document.querySelector('[aria-label="Work"].conversation-section strong')
+        .textContent,
+      "Bob",
+    );
+    await click(
+      [...document.querySelectorAll(".chat-filters button")].find(
+        (b) => b.textContent === "All",
+      ),
+    );
     assert.equal(
       document.querySelector(".conversation-header"),
       null,
@@ -1049,6 +1152,10 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
     const menu = async (article, label) => {
       await click(article.querySelector('[aria-label="Message actions"]'));
       assert.equal(
+        document.querySelector(".message-popover .reaction-picker"),
+        null,
+      );
+      assert.equal(
         document.querySelector(".message-popover").parentElement,
         document.body,
         "message actions escape the scrolling message list",
@@ -1060,12 +1167,32 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
         ),
       );
     };
-    await menu(ownLast(), "React with 👍");
+    await click(ownLast().querySelector('[aria-label="React to message"]'));
+    assert.equal(
+      document.querySelector(".message-popover").getAttribute("aria-label"),
+      "React to message",
+    );
+    assert.equal(
+      document.querySelector(".message-popover").textContent.includes("Edit"),
+      false,
+    );
+    await click(
+      [...document.querySelectorAll(".reaction-picker button")].find(
+        (button) => button.getAttribute("aria-label") === "React with 👍",
+      ),
+    );
     assert.equal(actionRequests.at(-1).body.emoji, "👍");
     assert.match(
       ownLast().querySelector(".message-reactions").textContent,
       /👍 1/,
     );
+    await menu(ownLast(), "Info");
+    const info = document.querySelector(".message-info-dialog");
+    assert.ok(info);
+    assert.match(info.textContent, /Sent \(1\).*Eve/);
+    assert.match(info.textContent, /Read by \(1\).*Bob/);
+    await click('[aria-label="Close message info"]');
+    assert.equal(document.querySelector(".message-info-dialog"), null);
     await menu(ownLast(), "Edit");
     assert.match(
       document.querySelector(".composer-context").textContent,
@@ -1158,6 +1285,8 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
     await input(document.getElementById("group-people"), "bob");
     await act(async () => new Promise((resolve) => setTimeout(resolve, 240)));
     await click('[aria-label="Add Bob"]');
+    assert.equal(document.getElementById("group-people").value, "");
+    assert.equal(document.activeElement.id, "group-people");
     await click(".bulk-add-open");
     await input(document.getElementById("group-bulk"), "@bob, ghost");
     await click(
@@ -1295,13 +1424,14 @@ test("persistent chat: directory, failed send, safe retry, catch-up, pagination 
     );
     await click(".group-leave");
     assert.equal(groupRequests.at(-1).path, `${groupId}/leave`);
-    assert.equal(document.querySelector(".conversation-header"), null);
+    assert.ok(document.querySelector(".conversation-header"));
     assert.ok(
-      ![...document.querySelectorAll(".conversation-row")].some((row) =>
+      [...document.querySelectorAll(".conversation-row")].some((row) =>
         row.textContent.includes("Launch team"),
       ),
-      "a group the user left disappears from the list",
+      "a group the user left remains in the list",
     );
+    assert.match(document.body.textContent, /You left this group/);
     await click(
       [...document.querySelectorAll(".conversation-select")].find((b) =>
         b.textContent.includes("Bob"),
@@ -1511,7 +1641,8 @@ test("visible messages drive receipts and incoming messages preserve the reading
   try {
     await render();
     const pane = document.querySelector(".chat-messages");
-    assert.equal(pane.scrollTop, 100);
+    assert.equal(pane.scrollTop, 120);
+    assert.equal(pane.querySelectorAll(".chat-date-divider").length, 1);
     assert.deepEqual(visible.at(-1), ["chat", 10]);
     await scroll(0);
     assert.equal(
@@ -1541,7 +1672,7 @@ test("visible messages drive receipts and incoming messages preserve the reading
     );
     focused = false;
     visible.length = 0;
-    await scroll(160);
+    await scroll(180);
     assert.equal(visible.length, 0, "an unfocused window never reports reads");
     focused = true;
     await act(async () => window.dispatchEvent(new dom.window.Event("focus")));
@@ -1554,14 +1685,14 @@ test("visible messages drive receipts and incoming messages preserve the reading
         .find((button) => button.textContent.includes("New messages"))
         .click(),
     );
-    assert.equal(pane.scrollTop, 180);
+    assert.equal(pane.scrollTop, 200);
     assert.deepEqual(visible.at(-1), ["chat", 12]);
     assert.doesNotMatch(document.body.textContent, /New messages/);
     messages = [...messages, message(13)];
     await render();
     assert.equal(
       pane.scrollTop,
-      200,
+      220,
       "stays at the bottom while following the conversation",
     );
     jumpTo = { id: "m-3", sequence: 3, request: 1 };
@@ -1570,7 +1701,7 @@ test("visible messages drive receipts and incoming messages preserve the reading
     assert.ok(document.activeElement.classList.contains("search-highlight"));
     assert.equal(
       pane.scrollTop,
-      40,
+      60,
       "search jumps to the matching message in context",
     );
   } finally {

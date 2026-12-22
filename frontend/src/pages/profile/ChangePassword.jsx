@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/useAuth";
-import { validatePasswordChange } from "./passwordValidation";
+import { passwordPolicy, validatePasswordChange } from "./passwordValidation";
 
 const empty = { currentPassword: "", newPassword: "", confirmPassword: "" };
 
@@ -69,8 +69,8 @@ export default function ChangePassword() {
         aria-busy={pending}
       >
         <p id="password-help">
-          Use at least 8 characters, up to 72 UTF-8 bytes. Changing your
-          password signs you out on all devices.
+          {passwordPolicy} Maximum 72 UTF-8 bytes. Changing your password signs
+          you out on all devices.
         </p>
         {Object.entries({
           currentPassword: "Current password",

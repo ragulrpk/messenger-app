@@ -62,11 +62,14 @@ public class ChatController {
     public record RenameRequest(@NotBlank @Size(max = 100) String name) { }
     public record RoleRequest(@NotNull @Pattern(regexp = "admin|member") String role) { }
     /** Omitted fields keep their current value. */
-    public record PreferencesRequest(Boolean pinned, Boolean muted, Boolean hidden, Boolean unread) { }
+    public record PreferencesRequest(Boolean pinned, Boolean muted, Boolean hidden, Boolean unread, Boolean favorite, Boolean work) { }
+    public record TagRequest(@NotBlank @Size(max = 50) String name) { }
+    public record TagAssignment(@NotNull Boolean assigned) { }
     /** Without a sequence, every message in the conversation is marked read. */
     public record ReadRequest(@PositiveOrZero Long sequence) { }
     public record PresenceRequest(@NotNull @Pattern(regexp = "online|offline|meeting|busy") String status,
-                                  @NotNull @Size(max = 160) String note) { }
+                                  @NotNull @Size(max = 160) String note, java.time.Instant noteStartsAt,
+                                  java.time.Instant noteEndsAt) { }
 
     /** Searches other enabled users in the directory. */
     @GetMapping("/users")
@@ -83,6 +86,19 @@ public class ChatController {
     public Object conversations(Authentication auth,
             @RequestParam(required = false) @Size(max = 256) String cursor) {
         return chat.conversations(auth.getName(), cursor);
+    }
+    @GetMapping("/tags")
+    public Object tags(Authentication auth) { return chat.tags(auth.getName()); }
+
+    @PostMapping("/tags")
+    public Object createTag(Authentication auth, @Valid @RequestBody TagRequest request) {
+        return chat.createTag(auth.getName(), request.name());
+    }
+
+    @PostMapping("/tags/{tag}/conversations/{id}")
+    public Object setTag(Authentication auth, @PathVariable UUID tag, @PathVariable UUID id,
+                         @Valid @RequestBody TagAssignment request) {
+        return chat.setTag(auth.getName(), tag, id, request.assigned());
     }
     /** Marks everything sent to the caller so far as delivered to their device. */
     @PostMapping("/delivered")
@@ -178,7 +194,7 @@ public class ChatController {
     /** Saves the caller's pin, mute, remove and manual-unread choices for a conversation. */
     @PostMapping("/conversations/{id}/preferences")
     public Object preferences(Authentication auth, @PathVariable UUID id, @RequestBody PreferencesRequest request) {
-        return chat.preferences(auth.getName(), id, request.pinned(), request.muted(), request.hidden(), request.unread());
+        return chat.preferences(auth.getName(), id, request.pinned(), request.muted(), request.hidden(), request.unread(), request.favorite(), request.work());
     }
     /** Records how far the caller has read a conversation. */
     @PostMapping("/conversations/{id}/read")
@@ -193,7 +209,7 @@ public class ChatController {
     /** Updates the caller's status and note, which their contacts see. */
     @PostMapping("/presence")
     public Object updatePresence(Authentication auth, @Valid @RequestBody PresenceRequest request) {
-        return chat.updatePresence(auth.getName(), request.status(), request.note());
+        return chat.updatePresence(auth.getName(), request.status(), request.note(), request.noteStartsAt(), request.noteEndsAt());
     }
 
     /** Sends a validated message to a conversation. */
@@ -215,6 +231,16 @@ public class ChatController {
     @PostMapping("/messages/{messageId}/edit")
     public Object edit(Authentication auth, @PathVariable UUID messageId, @Valid @RequestBody EditRequest request) {
         return chat.edit(auth.getName(), messageId, request.text());
+    }
+
+    @GetMapping("/messages/{messageId}/readers")
+    public Object readers(Authentication auth, @PathVariable UUID messageId) {
+        return chat.readers(auth.getName(), messageId);
+    }
+
+    @GetMapping("/messages/{messageId}/receipts")
+    public Object receipts(Authentication auth, @PathVariable UUID messageId) {
+        return chat.receipts(auth.getName(), messageId);
     }
     /** Deletes a message for everyone (own messages only) or for the caller only. */
     @PostMapping("/messages/{messageId}/delete")

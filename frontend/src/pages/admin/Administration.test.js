@@ -16,11 +16,7 @@ test("administrators manage people and groups, and temporary passwords are shown
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  const prompts = [];
-  dom.window.confirm = (message) => {
-    prompts.push(message);
-    return true;
-  };
+  dom.window.confirm = () => true;
   const expired = [];
   dom.window.addEventListener("messenger:session-expired", (event) =>
     expired.push(event.detail),
@@ -86,6 +82,7 @@ test("administrators manage people and groups, and temporary passwords are shown
       people[2] = { ...people[2], enabled: body.enabled };
       return json(people[2]);
     }
+    if (path === "/api/v1/admin/people/clerk1/sign-out") return json(people[2]);
     if (path === "/api/v1/admin/people/clerk1/password-reset") {
       people[2] = { ...people[2], mustChangePassword: true };
       return json(people[2]);
@@ -175,6 +172,7 @@ test("administrators manage people and groups, and temporary passwords are shown
     assert.match(text(), /@clerk1/);
 
     // A new person's temporary password is shown once, then cleared.
+    await click("Create user");
     await input("admin-new-gpfNumber", "TN200");
     await input("admin-new-name", "New Officer");
     await input("admin-new-email", "new@dept.in");
@@ -182,9 +180,29 @@ test("administrators manage people and groups, and temporary passwords are shown
     assert.match(text(), /Temp-Pass-1234567/);
     await click("Done");
     assert.doesNotMatch(text(), /Temp-Pass-1234567/);
+    await click("People");
 
     // Details show sign-in history; disabling asks first.
     await click("Open Bala (clerk1)");
+    assert.equal(
+      document
+        .querySelector('[aria-label="Person details"]')
+        .closest(".admin-accounts > li")
+        .querySelector(".admin-row")
+        .getAttribute("aria-label"),
+      "Open Bala (clerk1)",
+    );
+    await click("Open Bala (clerk1)");
+    assert.equal(document.querySelector('[aria-label="Person details"]'), null);
+    await click("Open Bala (clerk1)");
+    assert.equal(
+      document.getElementById("admin-edit-username").value,
+      "clerk1",
+    );
+    assert.equal(
+      document.getElementById("admin-edit-password").value,
+      "Password set",
+    );
     assert.match(text(), /wrong password from 10\.0\.0\.5/);
     await click("Reset password");
     await input("admin-reset-password", "Reset!88");
@@ -202,12 +220,31 @@ test("administrators manage people and groups, and temporary passwords are shown
     assert.equal(document.getElementById("admin-reset-password"), null);
     assert.match(text(), /Password reset for Bala/);
     await click("Disable account");
-    assert.match(prompts.at(-1), /signed out everywhere/);
+    assert.match(text(), /signed out everywhere/);
+    await click("Cancel");
+    assert.equal(
+      sent.some(([path]) => path.endsWith("/enabled")),
+      false,
+    );
+    await click("Sign out everywhere");
+    assert.match(text(), /Are you sure you want to sign Bala out everywhere/);
+    await click("Confirm");
+    assert.equal(sent.at(-1)[0], "/people/clerk1/sign-out");
+    await click("Disable account");
+    await click("Confirm");
     assert.deepEqual(sent.at(-1), [
       "/people/clerk1/enabled",
       { enabled: false },
     ]);
     assert.match(text(), /Disabled/);
+    await click("Enable account");
+    await click("Confirm");
+    assert.deepEqual(sent.at(-1), [
+      "/people/clerk1/enabled",
+      { enabled: true },
+    ]);
+    await click("Disable account");
+    await click("Confirm");
     // Nobody can disable themselves, so the button is absent on one's own account.
     assert.equal(
       [...document.querySelectorAll("button")].some(

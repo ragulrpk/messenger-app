@@ -291,7 +291,7 @@ class ChatWebSocketTests {
                 var result = current.send(HttpRequest.newBuilder(URI.create(url("/api/v1/users/password")))
                         .header("X-CSRF-TOKEN", token(current)).header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString("{\"currentPassword\":\"test-password-123\","
-                                + "\"newPassword\":\"replacement-password-123\",\"confirmPassword\":\"replacement-password-123\"}"))
+                                + "\"newPassword\":\"Replacement!123\",\"confirmPassword\":\"Replacement!123\"}"))
                         .build(), HttpResponse.BodyHandlers.discarding());
                 assertThat(result.statusCode()).isEqualTo(204);
                 sockets.heartbeat();

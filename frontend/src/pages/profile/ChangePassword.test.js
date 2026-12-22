@@ -15,8 +15,8 @@ after(() => server.close());
 test("password validation rejects short, reused, mismatched and oversized UTF-8 values", () => {
   const values = {
     currentPassword: "original-password",
-    newPassword: "replacement-password",
-    confirmPassword: "replacement-password",
+    newPassword: "Replacement!8",
+    confirmPassword: "Replacement!8",
   };
   assert.deepEqual(validatePasswordChange(values), {});
   assert.ok(
@@ -119,8 +119,8 @@ test("settings password form validates, shows backend errors, prevents duplicate
     assert.equal(changes, 0);
     assert.match(document.body.textContent, /Enter a password/);
     await input("currentPassword", "wrong-password");
-    await input("newPassword", "replacement-password");
-    await input("confirmPassword", "replacement-password");
+    await input("newPassword", "Replacement!8");
+    await input("confirmPassword", "Replacement!8");
     assert.equal(
       document.getElementById("change-newPassword").type,
       "password",
@@ -145,7 +145,7 @@ test("settings password form validates, shows backend errors, prevents duplicate
     assert.ok(window.localStorage.getItem("messenger.session-change"));
     assert.doesNotMatch(
       JSON.stringify(window.localStorage),
-      /replacement-password|correct-password/,
+      /Replacement!8|correct-password/,
     );
   } finally {
     await act(async () => root.unmount());

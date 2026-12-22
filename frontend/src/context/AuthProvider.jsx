@@ -23,6 +23,7 @@ function notifySessionChange() {
 // Provide authentication state and session actions to the app.
 export default function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [loginPath, setLoginPath] = useState("/login");
   const [initializing, setInitializing] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -42,6 +43,10 @@ export default function AuthProvider({ children }) {
         const current = await getCurrentUser();
         if (!disposed && version === sessionVersion.current) {
           setUser(current);
+          if (current)
+            setLoginPath(
+              current.administrator === true ? "/admin/login" : "/login",
+            );
           if (!current && endedBecause.current)
             setSessionNotice(endedBecause.current);
           endedBecause.current = "";
@@ -92,6 +97,7 @@ export default function AuthProvider({ children }) {
     setSessionNotice("");
     sessionVersion.current += 1;
     setUser(current);
+    setLoginPath(current.administrator === true ? "/admin/login" : "/login");
     setInitializing(false);
     setLogoutError("");
     notifySessionChange();
@@ -169,6 +175,7 @@ export default function AuthProvider({ children }) {
     <AuthContext.Provider
       value={{
         user,
+        loginPath,
         signIn,
         signOut,
         endSession,

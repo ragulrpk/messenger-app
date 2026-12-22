@@ -1,5 +1,6 @@
 import type {
   ChatMessage,
+  ChatTag,
   ConversationType,
   GroupMember,
   GroupRole,
@@ -13,6 +14,7 @@ const base =
   authUrl.replace(/\/users\/login\/?$/, "/chat");
 export interface ConversationSummary {
   historyFromSequence?: number;
+  historyVisibleSince?: string;
   id: string;
   targetId: string | null;
   name: string;
@@ -20,6 +22,7 @@ export interface ConversationSummary {
   lastMessage: ChatMessage | null;
   // The caller's own saved preferences and unread count.
   pinned: boolean;
+  favorite?: boolean;
   muted: boolean;
   hidden: boolean;
   unread: number;
@@ -38,9 +41,11 @@ export interface ConversationSummary {
   adminsOnly: boolean;
   // Archived by an administrator: readable, but nobody can post.
   archived?: boolean;
+  left?: boolean;
 }
 export interface ConversationPreferences {
   pinned?: boolean;
+  favorite?: boolean;
   muted?: boolean;
   hidden?: boolean;
   unread?: boolean;
@@ -48,6 +53,8 @@ export interface ConversationPreferences {
 export interface Presence {
   status: PresenceStatus;
   note: string;
+  noteStartsAt?: string | null;
+  noteEndsAt?: string | null;
 }
 export interface MessagePage {
   messages: ChatMessage[];
@@ -65,17 +72,13 @@ export interface ConversationPage {
   nextCursor: string | null;
 }
 
-// Keep in step with app.files.max-size, app.files.video-max-size and
-// app.files.allowed-extensions on the server.
+// Keep in step with app.files.max-size and app.files.allowed-extensions.
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
-export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
-export const VIDEO_EXTENSIONS = ["mp4", "mov", "webm"];
-export const FILE_LIMITS_TEXT = "Videos up to 200 MB, other files up to 5 MB";
+export const FILE_LIMITS_TEXT =
+  "Files up to 5 MB each · Video uploads unavailable";
 // Files sent together arrive as one message; keep in step with ChatService.MAX_FILES.
 export const MAX_FILES = 5;
-// One send is one upload request, held to spring.servlet.multipart.max-request-size
-// and the proxy's client_max_body_size (201 MB), less room for the caption.
-export const MAX_SEND_BYTES = 200 * 1024 * 1024;
+export const MAX_SEND_BYTES = MAX_FILE_BYTES * MAX_FILES;
 export const ALLOWED_FILE_EXTENSIONS = [
   "pdf",
   "txt",
@@ -92,9 +95,6 @@ export const ALLOWED_FILE_EXTENSIONS = [
   "gif",
   "webp",
   "zip",
-  "mp4",
-  "mov",
-  "webm",
   "mp3",
   "wav",
   "m4a",
@@ -127,18 +127,15 @@ function extensionOf(file: File) {
     ? file.name.split(".").pop()!.toLowerCase()
     : "";
 }
-export const isVideo = (file: File) =>
-  VIDEO_EXTENSIONS.includes(extensionOf(file));
-
 // Explain why a file cannot be uploaded, or return an empty string when it can.
 export function fileProblem(file: File) {
-  if (!ALLOWED_FILE_EXTENSIONS.includes(extensionOf(file)))
+  if (
+    file.type.toLowerCase().startsWith("video/") ||
+    !ALLOWED_FILE_EXTENSIONS.includes(extensionOf(file))
+  )
     return `This file type is not allowed. Allowed: ${ALLOWED_FILE_EXTENSIONS.join(", ")}.`;
   if (file.size === 0) return "This file is empty.";
-  if (isVideo(file)) {
-    if (file.size > MAX_VIDEO_BYTES) return "Videos must be 200 MB or smaller.";
-  } else if (file.size > MAX_FILE_BYTES)
-    return "Files other than videos must be 5 MB or smaller.";
+  if (file.size > MAX_FILE_BYTES) return "Files must be 5 MB or smaller.";
   return "";
 }
 
@@ -358,6 +355,13 @@ export const sendMessage = (
 // Replace the text of one of the user's own messages.
 export const editMessage = (messageId: string, text: string) =>
   chatRequest<ChatMessage>(`${base}/messages/${messageId}/edit`, { text });
+
+export const getMessageReceipts = (messageId: string) =>
+  chatRequest<{
+    sent: { id: string; name: string }[];
+    delivered: { id: string; name: string }[];
+    readBy: { id: string; name: string }[];
+  }>(`${base}/messages/${messageId}/receipts`);
 // Delete a message for everyone (own messages) or only for the user.
 export const deleteMessage = (messageId: string, everyone: boolean) =>
   chatRequest<{ deleted: boolean }>(`${base}/messages/${messageId}/delete`, {
@@ -397,8 +401,7 @@ export const sendFiles = (
   return chatRequest<ChatMessage>(
     `${base}/conversations/${id}/files`,
     form,
-    // A 200 MB video needs far longer than a 5 MB file on a slow connection.
-    files.some(isVideo) ? 900000 : 120000,
+    120000,
   );
 };
 // Build the member-only download address of a shared file.
@@ -414,6 +417,17 @@ export const updatePreferences = (
     `${base}/conversations/${id}/preferences`,
     preferences,
   );
+export const listChatTags = () => chatRequest<ChatTag[]>(`${base}/tags`);
+export const createChatTag = (name: string) =>
+  chatRequest<ChatTag[]>(`${base}/tags`, { name });
+export const setChatTag = (
+  tag: string,
+  conversation: string,
+  assigned: boolean,
+) =>
+  chatRequest<ChatTag[]>(`${base}/tags/${tag}/conversations/${conversation}`, {
+    assigned,
+  });
 // Mark messages read up to a sequence, or all of them when it is omitted.
 export const markRead = (id: string, sequence?: number) =>
   chatRequest<ConversationSummary>(`${base}/conversations/${id}/read`, {

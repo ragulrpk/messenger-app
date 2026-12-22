@@ -121,7 +121,7 @@ export default function MessageComposer({
         ? `You can attach up to ${MAX_FILES} files at a time.`
         : (picked.map(fileProblem).find(Boolean) ??
           (total > MAX_SEND_BYTES
-            ? "Files sent together must total 200 MB or less."
+            ? "Files sent together must total 25 MB or less."
             : ""));
     setFileError(problem);
     if (!problem) onFilesChange([...files, ...picked]);

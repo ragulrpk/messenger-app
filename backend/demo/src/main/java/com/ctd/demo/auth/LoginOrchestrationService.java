@@ -45,6 +45,7 @@ public class LoginOrchestrationService {
     static final String PENDING = "messenger.pendingSignIn";
     /** Set only by the administrator sign-in, so administration needs a session from the administrator page. */
     public static final String ADMIN_SESSION = "messenger.adminSession";
+    public static final String INVESTIGATOR_SESSION = "messenger.investigatorSession";
     /** When the person last used the app; see IdleSessionFilter. */
     public static final String LAST_ACTIVITY = "messenger.lastActivity";
     private static final Duration PENDING_LIFETIME = Duration.ofMinutes(10);
@@ -159,7 +160,7 @@ public class LoginOrchestrationService {
             throw new SignInRejected(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Enter your GPF number or username.");
         reserve("reset:" + loginId, response);
         try {
-            var account = users.findByUsername(loginId).filter(AppUser::isEnabled)
+            var account = users.findByUsername(loginId).filter(u -> u.isEnabled() && !u.isInvestigator())
                     .orElseThrow(() -> new SignInRejected(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND",
                             "No active account has that GPF number or username."));
             return challenge(account, loginId, OneTimeCodes.Purpose.PASSWORD_RESET, request);
@@ -174,6 +175,8 @@ public class LoginOrchestrationService {
         String hash = newPasswordHash(pending, body);
         transactions.executeWithoutResult(status -> {
             var account = lockPendingAccount(pending);
+            if (account.isInvestigator())
+                throw new SignInRejected(HttpStatus.BAD_REQUEST, "NO_PENDING_SIGN_IN", "Contact your workspace operator.");
             // A new hash changes the credential stamp, which ends every existing session at its next request.
             account.changePasswordHash(hash);
             history.record(account.getId(), pending.loginId(), SignInEvents.Outcome.PASSWORD_RESET, request.getRemoteAddr());
@@ -233,6 +236,8 @@ public class LoginOrchestrationService {
         session.setAttribute(LAST_ACTIVITY, System.currentTimeMillis());
         if (admin) session.setAttribute(ADMIN_SESSION, Boolean.TRUE);
         else session.removeAttribute(ADMIN_SESSION);
+        if (admin && account.isInvestigator()) session.setAttribute(INVESTIGATOR_SESSION, Boolean.TRUE);
+        else session.removeAttribute(INVESTIGATOR_SESSION);
         account.signedIn(Instant.now());
         history.record(account.getId(), account.getUsername(), SignInEvents.Outcome.SIGNED_IN, request.getRemoteAddr());
         audit(account.getUsername(), request, AuthenticationAuditEvent.Outcome.SUCCESS);

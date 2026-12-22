@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Conversation, ConversationAction } from "../../types/chat";
+import { useChatTags } from "./useChatTags";
 // Render the menu of actions for one conversation.
 export default function ConversationActions({
   conversation: c,
@@ -15,6 +16,7 @@ export default function ConversationActions({
   clearing?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const { tags, busy, assign } = useChatTags();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -92,6 +94,23 @@ export default function ConversationActions({
           <button onClick={() => act("read")}>
             Mark {c.name} as {c.unread ? "read" : "unread"}
           </button>
+          <button onClick={() => act("favorite")}>
+            {c.favorite ? "Remove from Favorites" : "Add to Favorites"}
+          </button>
+          {tags.map((tag) => (
+            <button
+              key={tag.id}
+              disabled={busy}
+              onClick={() => {
+                setOpen(false);
+                trigger.current?.focus();
+                void assign(tag, c.id);
+              }}
+            >
+              {tag.conversationIds.includes(c.id) ? "Remove from" : "Add to"}{" "}
+              {tag.name}
+            </button>
+          ))}
           <button onClick={() => act("mute")}>
             {c.muted ? "Unmute" : "Mute"} {c.name}
           </button>

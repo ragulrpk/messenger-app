@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Avatar from "./Avatar";
 import { findPeople } from "../../services/chatService";
 import type { UserProfile } from "../../types/chat";
@@ -14,6 +14,7 @@ export default function PeoplePicker({
   onPick: (person: UserProfile) => void;
 }) {
   const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<{
     term: string;
     people: UserProfile[];
@@ -40,10 +41,11 @@ export default function PeoplePicker({
   const people = result.people.filter((p) => !exclude.includes(p.id));
   return (
     <div className="people-picker">
-      <label htmlFor={id}>Add people</label>
+      <label htmlFor={id}>Add User</label>
       <input
         id={id}
-        placeholder="Search people"
+        ref={searchInput}
+        placeholder="Search users"
         maxLength={100}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -67,7 +69,11 @@ export default function PeoplePicker({
                 <button
                   type="button"
                   aria-label={`Add ${person.name}`}
-                  onClick={() => onPick(person)}
+                  onClick={() => {
+                    onPick(person);
+                    setQuery("");
+                    searchInput.current?.focus();
+                  }}
                 >
                   Add
                 </button>

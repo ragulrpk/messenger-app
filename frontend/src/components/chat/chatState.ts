@@ -5,6 +5,7 @@ import type {
   ChatReply,
   Conversation,
   ConversationAction,
+  ConversationFilter,
   Group,
   User,
 } from "../../types/chat";
@@ -105,6 +106,20 @@ export function sections(conversations: Conversation[]) {
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
   };
 }
+// Unread and Groups are automatic; Favorites is a private saved tag.
+export function filterConversations(
+  conversations: Conversation[],
+  filter: ConversationFilter,
+) {
+  return conversations.filter(
+    (c) =>
+      !c.hidden &&
+      (filter === "all" ||
+        (filter === "unread" && c.unread > 0) ||
+        (filter === "groups" && c.type === "GROUP") ||
+        (filter === "favorite" && c.favorite)),
+  );
+}
 // Update one conversation for a pin, read, mute, or remove action.
 export function applyAction(
   conversations: Conversation[],
@@ -120,7 +135,9 @@ export function applyAction(
           ? { ...c, unread: c.unread ? 0 : 1 }
           : action === "mute"
             ? { ...c, muted: !c.muted }
-            : { ...c, hidden: true, pinned: false },
+            : action === "favorite"
+              ? { ...c, favorite: !c.favorite }
+              : { ...c, hidden: true, pinned: false },
   );
 }
 // Format a message or conversation time for display.

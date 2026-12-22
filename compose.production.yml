@@ -55,7 +55,7 @@ services:
       MIGRATION_DB_USERNAME: ${MIGRATION_DB_USERNAME:-${POSTGRES_USER:?Set POSTGRES_USER in your production environment}}
       MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:-${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your production environment}}
       REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in your production environment}@redis:6379
-      MAIL_PRODUCT_NAME: ${MAIL_PRODUCT_NAME:-Let's Talk}
+      MAIL_PRODUCT_NAME: ${MAIL_PRODUCT_NAME:-CTgram}
       BOOTSTRAP_USERNAME: ${BOOTSTRAP_USERNAME:-}
       BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:-}
       BOOTSTRAP_EMAIL: ${BOOTSTRAP_EMAIL:-}
@@ -69,10 +69,9 @@ services:
       MAIL_FROM: ${MAIL_FROM:-no-reply@lets-talk.local}
       FILE_STORAGE_PATH: /var/lib/messenger/files
       FILE_MAX_SIZE: ${FILE_MAX_SIZE:-5MB}
-      FILE_VIDEO_MAX_SIZE: ${FILE_VIDEO_MAX_SIZE:-200MB}
-      FILE_MAX_REQUEST_SIZE: ${FILE_MAX_REQUEST_SIZE:-201MB}
+      FILE_MAX_REQUEST_SIZE: ${FILE_MAX_REQUEST_SIZE:-26MB}
       FILE_DAILY_QUOTA: ${FILE_DAILY_QUOTA:-1GB}
-      FILE_RETENTION: ${FILE_RETENTION:-60d}
+      FILE_RETENTION: ${FILE_RETENTION:-30d}
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
       FRONTEND_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in your production environment}
       PUSH_PUBLIC_KEY: ${PUSH_PUBLIC_KEY:-}
@@ -115,7 +114,7 @@ services:
   frontend:
     environment:
       PUBLIC_SCHEME: ${PUBLIC_SCHEME:-https}
-      UPLOAD_MAX_BODY_SIZE: ${UPLOAD_MAX_BODY_SIZE:-201m}
+      UPLOAD_MAX_BODY_SIZE: ${UPLOAD_MAX_BODY_SIZE:-26m}
     build: ./frontend
     restart: unless-stopped
     depends_on:

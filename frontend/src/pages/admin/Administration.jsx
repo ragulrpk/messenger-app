@@ -5,10 +5,12 @@ import Brand from "../../components/Brand";
 import AdminPeople from "./AdminPeople";
 import AdminGroups from "./AdminGroups";
 import AdminActivity from "./AdminActivity";
+import AdminInvestigations from "./AdminInvestigations";
 import "../profile/Profile.css";
 
 const TABS = [
   ["people", "People"],
+  ["create-user", "Create user"],
   ["groups", "Groups"],
   ["activity", "Activity"],
 ];
@@ -22,6 +24,10 @@ export default function Administration() {
   const heading = useRef(null);
   useEffect(() => heading.current?.focus(), []);
   if (user?.administrator !== true) return <Navigate to="/chat" replace />;
+  const tabs = user.investigator
+    ? [...TABS, ["investigations", "Investigations"]]
+    : TABS;
+  const activeTab = tabs.some(([id]) => id === tab) ? tab : "people";
 
   return (
     <div className="profile-page">
@@ -41,13 +47,13 @@ export default function Administration() {
           </p>
         </div>
         <div className="admin-tabs" role="tablist" aria-label="Administration">
-          {TABS.map(([id, label]) => (
+          {tabs.map(([id, label]) => (
             <button
               key={id}
               id={`admin-tab-${id}`}
               type="button"
               role="tab"
-              aria-selected={tab === id}
+              aria-selected={activeTab === id}
               aria-controls={`admin-panel-${id}`}
               onClick={() => setTab(id)}
             >
@@ -56,14 +62,18 @@ export default function Administration() {
           ))}
         </div>
         <div
-          id={`admin-panel-${tab}`}
+          id={`admin-panel-${activeTab}`}
           role="tabpanel"
-          aria-labelledby={`admin-tab-${tab}`}
+          aria-labelledby={`admin-tab-${activeTab}`}
           className="profile-sections"
         >
-          {tab === "people" && <AdminPeople self={user} />}
-          {tab === "groups" && <AdminGroups />}
-          {tab === "activity" && <AdminActivity />}
+          {activeTab === "people" && <AdminPeople key="people" self={user} />}
+          {activeTab === "create-user" && (
+            <AdminPeople key="create" self={user} creating />
+          )}
+          {activeTab === "groups" && <AdminGroups />}
+          {activeTab === "activity" && <AdminActivity />}
+          {activeTab === "investigations" && <AdminInvestigations />}
         </div>
       </main>
     </div>

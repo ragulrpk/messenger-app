@@ -9,7 +9,7 @@ import IdleGuard from "./components/IdleGuard";
 
 // Protect account pages and preserve the chat view while showing the profile.
 function AccountPages() {
-  const { user, initializing } = useAuth();
+  const { user, initializing, loginPath = "/login" } = useAuth();
   const { pathname } = useLocation();
   if (initializing)
     return (
@@ -17,7 +17,13 @@ function AccountPages() {
         Restoring your session…
       </main>
     );
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user)
+    return (
+      <Navigate
+        to={pathname.startsWith("/admin") ? "/admin/login" : loginPath}
+        replace
+      />
+    );
   // Keep local drafts, messages, attachments and settings when visiting the profile.
   return (
     <>
@@ -52,7 +58,7 @@ export default function App() {
         path="/"
         element={
           <SignedOutRoute>
-            <Login />
+            <Login key="employee" />
           </SignedOutRoute>
         }
       />
@@ -60,7 +66,7 @@ export default function App() {
         path="/login"
         element={
           <SignedOutRoute>
-            <Login />
+            <Login key="employee" />
           </SignedOutRoute>
         }
       />
@@ -68,7 +74,7 @@ export default function App() {
         path="/admin/login"
         element={
           <SignedOutRoute>
-            <Login admin />
+            <Login key="admin" admin />
           </SignedOutRoute>
         }
       />
@@ -76,7 +82,15 @@ export default function App() {
         path="/forgot-password"
         element={
           <SignedOutRoute>
-            <ForgotPassword />
+            <ForgotPassword key="employee-recovery" />
+          </SignedOutRoute>
+        }
+      />
+      <Route
+        path="/admin/forgot-password"
+        element={
+          <SignedOutRoute>
+            <ForgotPassword key="admin-recovery" admin />
           </SignedOutRoute>
         }
       />

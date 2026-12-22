@@ -19,6 +19,16 @@ const query = (q, offset) =>
 // People: { items, hasMore } pages of 50.
 export const listPeople = (q = "", offset = 0) =>
   read(`/people${query(q, offset)}`);
+export const searchInvestigationPeople = (q, offset = 0) =>
+  read(`/investigations/people${query(q, offset)}`);
+export const openInvestigationCase = (details) =>
+  change("/investigations/cases", details);
+export const listInvestigationConversations = (caseId, offset = 0) =>
+  read(`/investigations/cases/${caseId}/conversations?offset=${offset}`);
+export const readInvestigationTranscript = (caseId, conversationId, before) =>
+  read(
+    `/investigations/cases/${caseId}/conversations/${conversationId}/messages${before == null ? "" : `?before=${before}`}`,
+  );
 // { person, signIns }
 export const getPerson = (id) => read(`/people/${id}`);
 // { loginId, temporaryPassword }: shown once, never stored.

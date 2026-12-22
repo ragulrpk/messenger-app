@@ -21,6 +21,10 @@ const ACTIONS = {
   GROUP_ANNOUNCEMENTS_OFF: "let everyone post in",
   GROUP_ARCHIVED: "archived",
   GROUP_RESTORED: "restored",
+  INVESTIGATION_USER_SEARCH: "searched the investigation user directory",
+  INVESTIGATION_CASE_OPENED: "opened an investigation for",
+  INVESTIGATION_CONVERSATIONS_READ: "listed investigated conversations for",
+  INVESTIGATION_TRANSCRIPT_READ: "read an investigation transcript for",
 };
 
 // Who did what, and recent sign-ins (successes, failures, codes sent).

@@ -79,8 +79,9 @@ public class ChatFileRepository {
     public List<StoredFile> findForMember(UUID user, UUID fileId) {
         return db.query("SELECT f.storage_key,f.original_name,f.content_type,f.size_bytes,f.expires_at,f.deleted_at "
                         + "FROM chat_files f JOIN chat_members m ON m.conversation_id=f.conversation_id AND m.user_id=? "
-                        + "AND m.left_at IS NULL JOIN chat_messages fm ON fm.id=f.message_id "
-                        + "AND fm.sequence>m.history_from_sequence WHERE f.id=?",
+                        + "JOIN chat_messages fm ON fm.id=f.message_id "
+                        + "AND fm.sequence>m.history_from_sequence AND (m.left_at IS NULL OR (m.retain_history=true AND fm.sent_at<=m.left_at)) "
+                        + "WHERE f.id=? AND " + ChatRepository.recentMessage("fm"),
                 ChatFileRepository::storedFile, user, fileId);
     }
 

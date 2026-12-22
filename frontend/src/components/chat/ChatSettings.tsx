@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useTheme, setTheme, isTheme } from "../../context/theme";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Avatar from "./Avatar";
 import { statusLabels } from "./presence";
 import {
@@ -10,11 +10,15 @@ import {
   requestNotifications,
 } from "../../services/notifications";
 import type { PresenceStatus, User } from "../../types/chat";
+import {
+  messageSoundEnabled,
+  setMessageSoundEnabled,
+} from "../../services/messageSound";
 
 interface Props {
   user: User & { username?: string };
   onStatusChange: (value: PresenceStatus) => void;
-  onNoteChange: (value: string) => void;
+  onNoteChange: (value: string, startsAt?: string, endsAt?: string) => void;
   presenceError?: string;
   signOut: () => void;
   signingOut: boolean;
@@ -31,7 +35,41 @@ export default function ChatSettings({
   logoutError,
 }: Props) {
   const [editingNote, setEditingNote] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(() =>
+    messageSoundEnabled(user.id),
+  );
+  const [soundError, setSoundError] = useState("");
+  const settings = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function dismiss(event: Event) {
+      if (
+        settings.current?.open &&
+        !settings.current.contains(event.target as Node)
+      )
+        settings.current.open = false;
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("click", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("click", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, []);
   const [noteDraft, setNoteDraft] = useState("");
+  const [startsAt, setStartsAt] = useState("");
+  const [endsAt, setEndsAt] = useState("");
+  const validWindow = Boolean(
+    startsAt && endsAt && Date.parse(startsAt) < Date.parse(endsAt),
+  );
+  function localDate(value?: string | null) {
+    if (!value) return "";
+    const date = new Date(value);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  }
   const [notifications, setNotifications] = useState(notificationState);
   const [background, setBackground] = useState(backgroundNotificationState);
   useEffect(() => {
@@ -44,6 +82,7 @@ export default function ChatSettings({
   return (
     <details
       className="chat-settings"
+      ref={settings}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.currentTarget.open = false;
@@ -112,7 +151,15 @@ export default function ChatSettings({
         <div className="personal-note">
           <strong>Personal note</strong>
           {user.note ? (
-            <p className="saved-note">{user.note}</p>
+            <>
+              <p className="saved-note">{user.note}</p>
+              {user.noteStartsAt && user.noteEndsAt && (
+                <small>
+                  {new Date(user.noteStartsAt).toLocaleString()} –{" "}
+                  {new Date(user.noteEndsAt).toLocaleString()}
+                </small>
+              )}
+            </>
           ) : (
             <p className="note-placeholder">
               Add a note about your day or availability.
@@ -129,11 +176,30 @@ export default function ChatSettings({
                 onChange={(e) => setNoteDraft(e.target.value)}
               />
               <small>{noteDraft.length}/160</small>
+              <label htmlFor="note-start">Show from (local time)</label>
+              <input
+                id="note-start"
+                type="datetime-local"
+                value={startsAt}
+                onChange={(e) => setStartsAt(e.target.value)}
+              />
+              <label htmlFor="note-end">Show until (local time)</label>
+              <input
+                id="note-end"
+                type="datetime-local"
+                value={endsAt}
+                onChange={(e) => setEndsAt(e.target.value)}
+              />
               <div>
                 <button
                   type="button"
+                  disabled={!noteDraft.trim() || !validWindow}
                   onClick={() => {
-                    onNoteChange(noteDraft.trim());
+                    onNoteChange(
+                      noteDraft.trim(),
+                      new Date(startsAt).toISOString(),
+                      new Date(endsAt).toISOString(),
+                    );
                     setEditingNote(false);
                   }}
                 >
@@ -151,6 +217,14 @@ export default function ChatSettings({
                 className="settings-link"
                 onClick={() => {
                   setNoteDraft(user.note ?? "");
+                  setStartsAt(
+                    localDate(user.noteStartsAt) ||
+                      localDate(new Date().toISOString()),
+                  );
+                  setEndsAt(
+                    localDate(user.noteEndsAt) ||
+                      localDate(new Date(Date.now() + 86400000).toISOString()),
+                  );
                   setEditingNote(true);
                 }}
               >
@@ -189,6 +263,26 @@ export default function ChatSettings({
           </p>
         )}
         <small>People you chat with can see your status and note.</small>
+        <div className="notification-setting">
+          <strong>Message sound</strong>
+          <button
+            type="button"
+            className="settings-link"
+            onClick={async () => {
+              const next = !soundEnabled;
+              const available = await setMessageSoundEnabled(user.id, next);
+              setSoundEnabled(messageSoundEnabled(user.id));
+              setSoundError(
+                available
+                  ? ""
+                  : "Your browser could not enable the sound. Try again after interacting with the page.",
+              );
+            }}
+          >
+            {soundEnabled ? "Turn off message sound" : "Turn on message sound"}
+          </button>
+          {soundError && <small role="status">{soundError}</small>}
+        </div>
         {notifications !== "unsupported" && (
           <div className="notification-setting">
             <strong>Desktop notifications</strong>
@@ -238,7 +332,7 @@ export default function ChatSettings({
         )}
         <div className="settings-account-actions">
           <a
-            href="https://tnmail.gov.in/"
+            href="https://mail.tn.gov.in/"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Open TN Mail (opens in a new tab)"

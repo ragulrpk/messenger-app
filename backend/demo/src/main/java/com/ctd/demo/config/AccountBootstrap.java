@@ -56,6 +56,11 @@ public class AccountBootstrap implements ApplicationRunner {
             return;
         }
         if (email == null) throw new IllegalStateException("Set BOOTSTRAP_EMAIL: administrators sign in with a code sent to it.");
+        try {
+            com.ctd.demo.auth.PasswordChangeService.validateNewPassword(password);
+        } catch (com.ctd.demo.auth.PasswordChangeRejected rejection) {
+            throw new IllegalStateException("BOOTSTRAP_PASSWORD: " + rejection.getMessage());
+        }
         var account = new AppUser(username, username, encoder.encode(password));
         account.setDetails(null, email, null, null);
         account.setAdministrator(true);

@@ -70,8 +70,8 @@ Uploaded files live on the `messenger-files` PersistentVolumeClaim
 pod. Docker Desktop provisions it automatically. On your own server, create a
 PersistentVolume for the physical storage first: `file-storage.yaml` has NFS
 and local-disk examples. Use NFS (`ReadWriteMany`) when backend pods can run on
-more than one node. Files expire after 60 days (`FILE_RETENTION`); the per-file
-limit is 50 MB (`FILE_MAX_SIZE`). Back up this volume together with PostgreSQL.
+more than one node. Files expire after 30 days (`FILE_RETENTION`); the per-file
+limit is 5 MB (`FILE_MAX_SIZE`). Video uploads are disabled. Back up this volume together with PostgreSQL.
 
 ## 3. Build images
 

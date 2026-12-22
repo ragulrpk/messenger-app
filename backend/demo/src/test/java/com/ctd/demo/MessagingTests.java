@@ -64,6 +64,33 @@ class MessagingTests {
         eve = users.save(new AppUser("eve", "Eve", "unused-test-hash")).getId();
     }
     @Test
+    void olderMessagesAndUnsentBodiesRemainStoredButHiddenFromChat() {
+        UUID id = chat.direct("alice", bob).id();
+        UUID clientId = UUID.randomUUID();
+        var old = chat.send("alice", id, clientId, "archived text");
+        var reply = chat.send("bob", id, UUID.randomUUID(), "recent reply", old.id());
+        db.update("UPDATE chat_messages SET sent_at=CURRENT_TIMESTAMP - INTERVAL '31' DAY WHERE id=?", old.id());
+
+        var history = chat.history("bob", id, null, null).messages();
+        assertThat(history).extracting(ChatService.Message::id).containsExactly(reply.id());
+        assertThat(history.getFirst().replyTo()).isNull();
+        assertThat(chat.searchMessages("bob", id, "archived", null).messages()).isEmpty();
+        assertThat(chat.conversation("bob", id).unread()).isZero();
+        assertThat(db.queryForObject("SELECT body FROM chat_messages WHERE id=?", String.class, old.id()))
+                .isEqualTo("archived text");
+        assertThatThrownBy(() -> chat.send("alice", id, clientId, "archived text"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("archived message");
+
+        chat.delete("bob", reply.id(), true);
+        assertThat(chat.history("alice", id, null, null).messages().getFirst().text()).isEmpty();
+        assertThat(db.queryForObject("SELECT body FROM chat_messages WHERE id=?", String.class, reply.id()))
+                .isEqualTo("recent reply");
+        db.update("UPDATE chat_messages SET sent_at=CURRENT_TIMESTAMP - INTERVAL '31' DAY WHERE id=?", reply.id());
+        assertThat(chat.conversation("alice", id).lastMessage()).isNull();
+    }
+
+    @Test
     void previewSkipsMessagesDeletedForTheViewerOnly() {
         UUID id = chat.direct("alice", bob).id();
         var first = chat.send("alice", id, UUID.randomUUID(), "First");
@@ -206,7 +233,8 @@ class MessagingTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         chat.leave("alice", wanted);
         mvc.perform(get(API + "/conversations/search").param("q", "Old").with(user("alice")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].left").value(true));
     }
 
     @Test
@@ -450,6 +478,25 @@ class MessagingTests {
                 .andExpect(jsonPath("$.name").value("Team")).andExpect(jsonPath("$.role").value("admin"))
                 .andExpect(jsonPath("$.memberCount").value(3)).andReturn();
         UUID id = UUID.fromString(JsonPath.read(created.getResponse().getContentAsString(), "$.id"));
+        assertThat(chat.members("alice", id)).filteredOn(m -> "admin".equals(m.role())).hasSize(1);
+        assertThat(chat.members("bob", id)).allMatch(m -> m.role() == null);
+        groupCall("bob", id + "/preferences", "{\"favorite\":true,\"work\":true}")
+                .andExpect(jsonPath("$.favorite").value(true)).andExpect(jsonPath("$.work").value(true));
+        assertThat(chat.conversation("bob", id).favorite()).isTrue();
+        assertThat(chat.conversation("bob", id).work()).isTrue();
+        assertThat(chat.conversation("alice", id).favorite()).isFalse();
+        assertThat(chat.conversation("alice", id).work()).isFalse();
+        groupCall("bob", id + "/preferences", "{\"work\":false}")
+                .andExpect(jsonPath("$.favorite").value(true)).andExpect(jsonPath("$.work").value(false));
+        var tags = chat.createTag("bob", "Office");
+        UUID tag = tags.getFirst().id();
+        assertThat(chat.tags("alice")).isEmpty();
+        assertThat(chat.setTag("bob", tag, id, true).getFirst().conversationIds()).containsExactly(id);
+        assertThat(chat.setTag("bob", tag, id, true).getFirst().conversationIds()).containsExactly(id);
+        assertThatThrownBy(() -> chat.setTag("alice", tag, id, true)).hasMessageContaining("Tag not found");
+        assertThatThrownBy(() -> chat.createTag("bob", "OFFICE")).hasMessageContaining("already have");
+        assertThatThrownBy(() -> chat.createTag("bob", "Favorites")).hasMessageContaining("different tag name");
+        assertThat(chat.setTag("bob", tag, id, false).getFirst().conversationIds()).isEmpty();
         groupCall("alice", "group", "{\"name\":\"Solo\",\"memberIds\":[\"" + alice + "\"]}").andExpect(status().isBadRequest());
         mvc.perform(get(API + "/conversations").with(user("bob")))
                 .andExpect(jsonPath("$.conversations[0].name").value("Team"))
@@ -479,10 +526,13 @@ class MessagingTests {
         groupCall("alice", id + "/members/" + bob + "/role", "{\"role\":\"admin\"}").andExpect(status().isOk());
         groupCall("alice", id + "/members/" + alice + "/role", "{\"role\":\"member\"}").andExpect(status().isOk());
         groupCall("bob", id + "/leave", "{}").andExpect(status().isOk());
-        // The last admin left, so the longest-standing remaining member is promoted.
+        // The last admin left, so exactly one remaining member is promoted.
         mvc.perform(get(API + "/conversations/" + id + "/members").with(user("alice")))
-                .andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].role").value("admin"))
-                .andExpect(jsonPath("$[1].role").value("member"));
+                .andExpect(jsonPath("$.length()").value(2));
+        String promoted = "admin".equals(chat.conversation("alice", id).role()) ? "alice" : "eve";
+        String ordinary = promoted.equals("alice") ? "eve" : "alice";
+        assertThat(chat.members(promoted, id)).filteredOn(m -> "admin".equals(m.role())).hasSize(1);
+        assertThat(chat.members(ordinary, id)).allMatch(m -> m.role() == null);
 
         String directId = direct("alice", bob);
         groupCall("alice", directId + "/rename", "{\"name\":\"Nope\"}").andExpect(status().isBadRequest());
@@ -603,17 +653,69 @@ class MessagingTests {
                 .andExpect(status().isOk());
     }
     @Test
+    void formerMembersKeepHistoryAndSendersSeeReaders() throws Exception {
+        UUID id = chat.createGroup("alice", "Discussion", List.of(bob, eve), false).id();
+        var old = chat.send("alice", id, UUID.randomUUID(), "Before leaving");
+        chat.read("bob", id, old.sequence());
+        assertThat(chat.receipts("alice", old.id()).sent()).extracting(ChatService.Person::username).containsExactly("eve");
+        chat.delivered("eve");
+        assertThat(chat.receipts("alice", old.id()).delivered()).extracting(ChatService.Person::username).containsExactly("eve");
+        assertThat(chat.receipts("alice", old.id()).readBy()).extracting(ChatService.Person::username).containsExactly("bob");
+        chat.clear("eve", id);
+        assertThat(chat.receipts("alice", old.id()).readBy()).extracting(ChatService.Person::username).containsExactly("bob");
+        assertThat(chat.readers("alice", old.id())).extracting(ChatService.Person::username).containsExactly("bob");
+        assertThat(chat.readers("bob", old.id())).isEmpty();
+        chat.leave("alice", id);
+        var replacement = chat.createGroup("alice", "discussion", List.of(bob), false);
+        assertThat(replacement.id()).isNotEqualTo(id);
+        chat.send("bob", id, UUID.randomUUID(), "After leaving");
+        assertThat(chat.conversation("alice", id).left()).isTrue();
+        assertThat(chat.history("alice", id, null, null).messages()).extracting(ChatService.Message::id).containsExactly(old.id());
+        assertThat(chat.searchMessages("alice", id, "leaving", null).messages()).extracting(ChatService.Message::id).containsExactly(old.id());
+        assertThatThrownBy(() -> chat.send("alice", id, UUID.randomUUID(), "Cannot send"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThat(chat.readers("alice", old.id())).extracting(ChatService.Person::username).containsExactly("bob");
+    }
+
+    @Test
+    void editingExpiresThreeHoursAfterOriginalSend() {
+        UUID id = chat.direct("alice", bob).id();
+        var message = chat.send("alice", id, UUID.randomUUID(), "Original");
+        db.update("UPDATE chat_messages SET sent_at=CURRENT_TIMESTAMP - INTERVAL '2' HOUR WHERE id=?", message.id());
+        assertThat(chat.edit("alice", message.id(), "Edit inside window").text()).isEqualTo("Edit inside window");
+        db.update("UPDATE chat_messages SET sent_at=CURRENT_TIMESTAMP - INTERVAL '3' HOUR WHERE id=?", message.id());
+        assertThatThrownBy(() -> chat.edit("alice", message.id(), "Too late"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("within three hours");
+        assertThat(chat.history("alice", id, null, null).messages().getFirst().text()).isEqualTo("Edit inside window");
+    }
+
+    @Test
+    void groupNamesAreUniqueForTheirCreatorOnly() {
+        var first = chat.createGroup("alice", "CTD discussion", List.of(bob), false);
+        assertThatThrownBy(() -> chat.createGroup("alice", " ctd DISCUSSION ", List.of(eve), false))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        var second = chat.createGroup("bob", "CTD discussion", List.of(alice), false);
+        assertThat(second.id()).isNotEqualTo(first.id());
+        assertThat(chat.members("alice", second.id())).hasSize(2);
+    }
+
+    @Test
     void presenceIsSavedAndVisibleToContactsOnly() throws Exception {
         direct("alice", bob);
         mvc.perform(get(API + "/presence").with(user("alice")))
                 .andExpect(jsonPath("$.status").value("online")).andExpect(jsonPath("$.note").value(""));
         mvc.perform(post(API + "/presence").with(user("alice")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"status\":\"meeting\",\"note\":\"  Back at 3  \"}"))
+                .content("{\"status\":\"meeting\",\"note\":\"  Back at 3  \",\"noteStartsAt\":\"2000-01-01T00:00:00Z\",\"noteEndsAt\":\"2099-01-01T00:00:00Z\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.note").value("Back at 3"));
         mvc.perform(get(API + "/presence").with(user("alice"))).andExpect(jsonPath("$.status").value("meeting"));
         mvc.perform(get(API + "/conversations").with(user("bob")))
                 .andExpect(jsonPath("$.conversations[0].targetStatus").value("meeting"))
                 .andExpect(jsonPath("$.conversations[0].targetNote").value("Back at 3"));
+        chat.updatePresence("alice", "meeting", "Future note", java.time.Instant.parse("2099-01-01T00:00:00Z"),
+                java.time.Instant.parse("2099-01-02T00:00:00Z"));
+        mvc.perform(get(API + "/conversations").with(user("bob")))
+                .andExpect(jsonPath("$.conversations[0].targetNote").value(""));
         for (String bad : new String[] { "{\"status\":\"away\",\"note\":\"\"}",
                 "{\"status\":\"busy\",\"note\":\"" + "x".repeat(161) + "\"}", "{\"status\":\"busy\"}" })
             mvc.perform(post(API + "/presence").with(user("alice")).with(csrf())

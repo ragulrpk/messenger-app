@@ -165,6 +165,13 @@ test("session revalidation, cross-tab changes, stale responses, and failed logou
       window.localStorage.getItem("messenger.session-change"),
       refreshedSignal,
     );
+    await act(async () => auth.signIn({ ...alice, administrator: true }));
+    assert.equal(auth.loginPath, "/admin/login");
+    await act(async () => auth.signOut());
+    assert.equal(auth.user, null);
+    assert.equal(auth.loginPath, "/admin/login");
+    await act(async () => auth.signIn(bob));
+    assert.equal(auth.loginPath, "/login");
     await act(async () => root.unmount());
     const before = calls;
     await focus();

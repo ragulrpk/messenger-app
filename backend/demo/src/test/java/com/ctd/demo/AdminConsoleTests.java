@@ -64,7 +64,7 @@ class AdminConsoleTests {
     }
     // Audit and history rows reference accounts, and other test classes delete every account between tests.
     @AfterEach void clean() {
-        for (String table : List.of("account_audit", "one_time_codes", "sign_in_events", "chat_messages", "chat_members",
+        for (String table : List.of("investigation_cases", "account_audit", "one_time_codes", "sign_in_events", "chat_messages", "chat_files", "chat_members",
                 "chat_conversations")) db.update("DELETE FROM " + table);
     }
     private UUID account(String loginId, String email, boolean admin, String password) {
@@ -97,6 +97,55 @@ class AdminConsoleTests {
         return session;
     }
 
+    @Test void investigationsRequireAPermissionAndKeepReadsScopedAndAudited() throws Exception {
+        String investigations = API + "/investigations";
+        var ordinaryAdmin = admin();
+        read(ordinaryAdmin, investigations + "/people?q=member").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVESTIGATOR_REQUIRED"));
+        db.update("UPDATE app_users SET investigator=TRUE WHERE id=?", boss);
+        read(ordinaryAdmin, investigations + "/people?q=member").andExpect(status().isForbidden());
+        var investigator = admin();
+        read(investigator, investigations + "/people?q=member").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].loginId").value("member"));
+        send(new MockHttpSession(), "/api/v1/users/password-reset/start", "{\"username\":\"boss\"}")
+                .andExpect(status().isNotFound());
+        db.update("UPDATE app_users SET investigator=TRUE WHERE id=?", other);
+        send(investigator, API + "/people/" + other + "/password-reset", "{\"newPassword\":\"Reset!88\"}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("INVESTIGATOR_RESET_RESTRICTED"));
+
+        UUID conversation = chat.direct("member", other).id();
+        UUID unrelated = chat.direct("boss", other).id();
+        var archived = chat.send("member", conversation, UUID.randomUUID(), "Retained investigation text");
+        chat.delete("member", archived.id(), true);
+        db.update("UPDATE chat_messages SET sent_at=CURRENT_TIMESTAMP - INTERVAL '31' DAY WHERE id=?", archived.id());
+        var received = chat.send("other", conversation, UUID.randomUUID(), "Received inside the case");
+        chat.send("boss", unrelated, UUID.randomUUID(), "Unrelated private message");
+        db.update("""
+                INSERT INTO chat_files(id,conversation_id,uploader_id,original_name,content_type,size_bytes,sha256,
+                    storage_key,created_at,expires_at,deleted_at,message_id)
+                VALUES (?,?,?,'removed.txt','text/plain',12,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?)
+                """, UUID.randomUUID(), conversation, member, "a".repeat(64), "investigation-test", received.id());
+
+        String request = "{\"subjectId\":\"" + member + "\",\"reference\":\"CASE-12\",\"reason\":\"Review reported incident\","
+                + "\"from\":\"2000-01-01\",\"through\":\"2099-12-31\"}";
+        String response = send(investigator, investigations + "/cases", request).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String caseId = JsonPath.read(response, "$.id");
+        String casePath = investigations + "/cases/" + caseId + "/conversations";
+        read(investigator, casePath).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
+        read(investigator, casePath + "/" + unrelated + "/messages").andExpect(status().isNotFound());
+        read(investigator, casePath + "/" + conversation + "/messages").andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items[0].attachments[0].filename").value("removed.txt"))
+                .andExpect(jsonPath("$.items[0].attachments[0].deletedAt").exists())
+                .andExpect(jsonPath("$.items[1].text").value("Retained investigation text"))
+                .andExpect(jsonPath("$.items[1].unsentAt").exists());
+        assertThat(db.queryForObject("SELECT count(*) FROM account_audit WHERE action=? AND target_id=?",
+                Integer.class, "INVESTIGATION_TRANSCRIPT_READ", member)).isEqualTo(1);
+        db.update("UPDATE app_users SET investigator=FALSE WHERE id=?", boss);
+        read(investigator, casePath).andExpect(status().isForbidden());
+    }
+
     @Test void administrationNeedsTheAdministratorSignIn() throws Exception {
         read(employee("member", PASSWORD), API + "/people").andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("NOT_ADMINISTRATOR"));
@@ -113,7 +162,7 @@ class AdminConsoleTests {
 
     @Test void newPeopleStartWithATemporaryPasswordTheAdministratorCannotUse() throws Exception {
         var admin = admin();
-        String body = "{\"gpfNumber\":\" tn-1234 \",\"name\":\"New Officer\",\"email\":\"New.Officer@Dept.in\",\"mobile\":\"+91 98765 43210\",\"cadre\":\"Deputy\"}";
+        String body = "{\"gpfNumber\":\" tn-1234 \",\"name\":\"New Officer\",\"email\":\"New.Officer@Dept.in\",\"mobile\":\"9876543210\",\"cadre\":\"Deputy\"}";
         String temporary = JsonPath.read(send(admin, API + "/people", body).andExpect(status().isOk())
                 .andExpect(jsonPath("$.loginId").value("tn-1234")).andReturn().getResponse().getContentAsString(), "$.temporaryPassword");
         // GPF number, email and mobile must each be unique.
@@ -245,8 +294,8 @@ class AdminConsoleTests {
     @Test void theServerImportCreatesEmployeesWhoFinishTheirFirstSignInByEmail() throws Exception {
         String csv = "﻿GPF Number,Name,Email,Mobile,Cadre,Password\r\n"
                 + "TN500,\"Officer \"\"One\"\"\",one@dept.in,9800000001,Superintendent,Start@Pass1\r\n"
-                + "tn500,Same GPF,two@dept.in,,,x\r\n"
-                + ",No Login,three@dept.in,,,x\r\n"
+                + "tn500,Same GPF,two@dept.in,,,Other!Pass8\r\n"
+                + ",No Login,three@dept.in,,,Other!Pass8\r\n"
                 + "\r\n";
         var report = importer.importCsv(new StringReader(csv.replace("GPF Number", "gpf_number")), true, null, 10);
         assertThat(report.imported()).isEqualTo(1);
