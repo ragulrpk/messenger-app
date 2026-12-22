@@ -4,9 +4,10 @@ COPY pom.xml .
 COPY src ./src
 RUN --mount=type=cache,target=/root/.m2 mvn -B verify
 
-FROM eclipse-temurin:25-jre
+FROM eclipse-temurin:25-jre-noble
 LABEL org.opencontainers.image.title="CTgram backend"
 RUN apt-get update \
+    && apt-get upgrade --yes --with-new-pkgs \
     && apt-get install --yes --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home messenger     && install --directory --owner 10001 /var/lib/messenger/files
