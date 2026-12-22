@@ -116,8 +116,8 @@ class ChatWebSocketProductionIT extends ChatWebSocketTests {
                 try {
                     assertThat(inbox.next()).isEqualTo("ready");
                     assertThat(post(bobClient, port, "/api/v1/users/password",
-                            "{\"currentPassword\":\"test-password-123\",\"newPassword\":\"replacement-password-123\","
-                                    + "\"confirmPassword\":\"replacement-password-123\"}").statusCode()).isEqualTo(204);
+                            "{\"currentPassword\":\"test-password-123\",\"newPassword\":\"Replacement!123\","
+                                    + "\"confirmPassword\":\"Replacement!123\"}").statusCode()).isEqualTo(204);
                     restarted.getBean(ChatWebSocketHandler.class).heartbeat();
                     assertThat(inbox.closed.get(5, TimeUnit.SECONDS)).isEqualTo(1008);
                     assertThat(get(bobClient, restartedPort, "/api/v1/users/me").statusCode()).isEqualTo(401);
