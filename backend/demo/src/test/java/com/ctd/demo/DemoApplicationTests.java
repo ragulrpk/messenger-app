@@ -53,7 +53,11 @@ class DemoApplicationTests {
         var csrf = csrf(null);
         var session = (MockHttpSession) csrf.getRequest().getSession(false);
         String originalId = session.getId();
-        mvc.perform(post(LOGIN).session(session).header("X-CSRF-TOKEN", token(csrf))
+        // Model the browser returning the session ID it received with the CSRF token.
+        mvc.perform(post(LOGIN).session(session).with(request -> {
+                    request.setRequestedSessionId(originalId);
+                    return request;
+                }).header("X-CSRF-TOKEN", token(csrf))
                         .contentType(MediaType.APPLICATION_JSON).content(VALID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.name").value("Taylor Brooks"))
