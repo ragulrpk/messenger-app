@@ -2,7 +2,6 @@ package com.ctd.demo.config;
 
 import com.ctd.demo.error.SecurityErrors;
 import com.ctd.demo.user.UserRepository;
-import java.util.Arrays;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -107,9 +106,9 @@ public class SecurityConfig {
 
     /** Allows credentialed requests from the configured frontend origins. */
     @Bean
-    CorsConfigurationSource corsConfigurationSource(@Value("${app.cors.allowed-origins}") String origins) {
+    CorsConfigurationSource corsConfigurationSource(FrontendOrigins origins) {
         var config = new CorsConfiguration();
-        config.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).toList());
+        config.setAllowedOrigins(origins.values());
         config.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
         config.setAllowedHeaders(List.of("Content-Type", "Accept", "X-CSRF-TOKEN"));
         config.setExposedHeaders(List.of(RequestCorrelationFilter.HEADER));

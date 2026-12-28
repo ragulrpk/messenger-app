@@ -27,7 +27,10 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "app.cors.allowed-origins=http://192.0.2.10:8080",
+        "ADDITIONAL_FRONTEND_ORIGIN=http://ctgram.example.test:8080"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class LoginFlowTests {
@@ -37,6 +40,21 @@ class LoginFlowTests {
     private static final String NEW = "Chosen!8";
     private static final String USERS = "/api/v1/users";
     @Autowired MockMvc mvc;
+    @Test void loginAllowsBothConfiguredOriginsAndRejectsOtherPortsAndHosts() throws Exception {
+        for (var origin : new String[]{"http://192.0.2.10:8080", "http://ctgram.example.test:8080"}) {
+            mvc.perform(options(USERS + "/admin-login").header("Origin", origin)
+                    .header("Access-Control-Request-Method", "POST")
+                    .header("Access-Control-Request-Headers", "Content-Type,X-CSRF-TOKEN"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Access-Control-Allow-Origin", origin))
+                    .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+        }
+        for (var origin : new String[]{"http://ctgram.example.test:8081", "http://other.example:8080"}) {
+            mvc.perform(options(USERS + "/login").header("Origin", origin)
+                    .header("Access-Control-Request-Method", "POST"))
+                    .andExpect(status().isForbidden());
+        }
+    }
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
     @Autowired JdbcTemplate db;

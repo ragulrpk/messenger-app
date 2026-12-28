@@ -1,10 +1,8 @@
 package com.ctd.demo.config;
 
 import com.ctd.demo.chat.ChatWebSocketHandler;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -34,9 +32,9 @@ public class ChatWebSocketConfig implements WebSocketConfigurer {
         return executor;
     }
 
-    public ChatWebSocketConfig(ChatWebSocketHandler handler, @Value("${app.cors.allowed-origins}") String origins) {
+    public ChatWebSocketConfig(ChatWebSocketHandler handler, FrontendOrigins origins) {
         this.handler = handler;
-        this.origins = Arrays.stream(origins.split(",")).map(String::trim).toList();
+        this.origins = origins.values();
     }
 
     @Override

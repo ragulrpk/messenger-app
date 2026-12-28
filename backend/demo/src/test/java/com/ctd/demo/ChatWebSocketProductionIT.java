@@ -52,7 +52,7 @@ class ChatWebSocketProductionIT extends ChatWebSocketTests {
                 assertThat(get(alice, secondPort, "/actuator/health/readiness").statusCode()).isEqualTo(200);
                 var a = new Inbox(); var b = new Inbox(); var outsider = new Inbox();
                 var wa = connect(alice, a, "http://localhost:5173");
-                var wb = bobClient.newWebSocketBuilder().header("Origin", "http://localhost:5173")
+                var wb = bobClient.newWebSocketBuilder().header("Origin", "http://ctgram.example.test:8080")
                         .buildAsync(URI.create("ws://127.0.0.1:" + secondPort + "/api/v1/chat/events"), b)
                         .get(5, TimeUnit.SECONDS);
                 var we = eve.newWebSocketBuilder().header("Origin", "http://localhost:5173")
@@ -134,7 +134,8 @@ class ChatWebSocketProductionIT extends ChatWebSocketTests {
                 "--MIGRATION_DB_URL=" + POSTGRES.getJdbcUrl(), "--MIGRATION_DB_USERNAME=" + POSTGRES.getUsername(),
                 "--MIGRATION_DB_PASSWORD=" + POSTGRES.getPassword(),
                 "--REDIS_URL=redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379),
-                "--FRONTEND_ORIGIN=http://localhost:5173", "--server.servlet.session.cookie.secure=false",
+                "--FRONTEND_ORIGIN=http://localhost:5173", "--ADDITIONAL_FRONTEND_ORIGIN=http://ctgram.example.test:8080",
+                "--server.servlet.session.cookie.secure=false",
                 "--app.files.root=" + FILE_STORAGE,
                 "--app.security.login-rate-limit.attempts=100", "--logging.structured.format.console=logstash");
     }
