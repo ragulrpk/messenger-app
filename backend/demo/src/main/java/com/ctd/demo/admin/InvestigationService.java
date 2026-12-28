@@ -144,7 +144,7 @@ public class InvestigationService {
 
     private AppUser investigator(String username, HttpSession session) {
         var actor = admin.administrator(username, session);
-        if (!actor.isInvestigator() || !Boolean.TRUE.equals(session.getAttribute(LoginOrchestrationService.INVESTIGATOR_SESSION)))
+        if (!actor.isGlobalAdministrator() || !actor.isInvestigator() || !Boolean.TRUE.equals(session.getAttribute(LoginOrchestrationService.INVESTIGATOR_SESSION)))
             throw new AdminRejected(HttpStatus.FORBIDDEN, "INVESTIGATOR_REQUIRED", "Investigator access is required.");
         return actor;
     }

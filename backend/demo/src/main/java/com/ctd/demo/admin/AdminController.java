@@ -25,7 +25,7 @@ public class AdminController {
     public AdminController(AdminService admin) { this.admin = admin; }
 
     public record EnabledRequest(@NotNull Boolean enabled) { }
-    public record AdministratorRequest(@NotNull Boolean administrator) { }
+    public record AdministratorRequest(@NotNull Boolean administrator, Boolean scoped) { }
     public record PasswordResetRequest(String newPassword) {
         @Override
         public String toString() { return "PasswordResetRequest[REDACTED]"; }
@@ -65,7 +65,7 @@ public class AdminController {
     @PostMapping("/people/{id}/administrator")
     public AdminService.Person administrator(Authentication auth, HttpServletRequest request, @PathVariable UUID id,
             @Valid @RequestBody AdministratorRequest body) {
-        return admin.setAdministrator(auth.getName(), request.getSession(false), id, body.administrator());
+        return admin.setAdministrator(auth.getName(), request.getSession(false), id, body.administrator(), Boolean.TRUE.equals(body.scoped()));
     }
     @PostMapping("/people/{id}/sign-out")
     public AdminService.Person signOut(Authentication auth, HttpServletRequest request, @PathVariable UUID id) {
@@ -78,12 +78,23 @@ public class AdminController {
     }
     /** Adds people from a CSV file (no password column); returns how many were added and which lines were skipped. */
     @PostMapping(path = "/people/bulk", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public EmployeeImport.Report bulk(Authentication auth, HttpServletRequest request, @RequestPart MultipartFile file) {
+    public EmployeeImport.Report bulk(Authentication auth, HttpServletRequest request, @RequestPart MultipartFile file,
+                                      @RequestParam(required = false) UUID jurisdictionId) {
         try (var reader = new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8)) {
-            return admin.bulkAdd(auth.getName(), request.getSession(false), reader);
+            return admin.bulkAdd(auth.getName(), request.getSession(false), reader, jurisdictionId);
         } catch (IOException exception) {
             throw new AdminRejected(HttpStatus.BAD_REQUEST, "INVALID_FILE", "The file could not be read. Save it as CSV UTF-8.");
         }
+    }
+
+    @GetMapping("/organisation")
+    public Object organisation(Authentication auth, HttpServletRequest request) {
+        return admin.organisation(auth.getName(), request.getSession(false));
+    }
+
+    @PostMapping("/organisation")
+    public Object addOrganisation(Authentication auth, HttpServletRequest request, @RequestBody AdminService.OrganisationPath body) {
+        return admin.addOrganisation(auth.getName(), request.getSession(false), body);
     }
 
     // ---- Groups --------------------------------------------------------------------------------------

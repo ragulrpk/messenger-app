@@ -49,6 +49,10 @@ public class EmployeeImport {
      *  @param actor the administrator, or null for the server-side import
      *  @param maxRows refuse larger files */
     public Report importCsv(Reader reader, boolean passwords, UUID actor, int maxRows) throws IOException {
+        return importCsv(reader, passwords, actor, maxRows, null);
+    }
+
+    public Report importCsv(Reader reader, boolean passwords, UUID actor, int maxRows, UUID jurisdictionId) throws IOException {
         var records = parse(reader);
         if (records.isEmpty()) throw new IllegalArgumentException("The file is empty.");
         var header = new HashMap<String, Integer>();
@@ -98,7 +102,7 @@ public class EmployeeImport {
         transactions.executeWithoutResult(status -> {
             Timestamp now = Timestamp.from(Instant.now());
             db.batchUpdate("INSERT INTO app_users(id,username,display_name,password_hash,enabled,created_at,administrator,"
-                            + "must_change_password,gpf_number,email,mobile,cadre) VALUES (?,?,?,?,TRUE,?,FALSE,TRUE,?,?,?,?)",
+                            + "must_change_password,gpf_number,email,mobile,cadre,jurisdiction_id) VALUES (?,?,?,?,TRUE,?,FALSE,TRUE,?,?,?,?,?)",
                     rows, 500, (statement, row) -> {
                         statement.setObject(1, UUID.randomUUID());
                         statement.setString(2, row.loginId());
@@ -109,6 +113,7 @@ public class EmployeeImport {
                         statement.setString(7, row.email());
                         statement.setString(8, row.mobile());
                         statement.setString(9, row.cadre());
+                        statement.setObject(10, jurisdictionId);
                     });
             db.update("INSERT INTO account_audit(id,occurred_at,actor_id,target_id,action,detail) VALUES (?,?,?,?,?,?)",
                     UUID.randomUUID(), now, actor, null, "ACCOUNTS_IMPORTED", rows.size() + " accounts");

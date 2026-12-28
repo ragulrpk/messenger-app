@@ -77,6 +77,18 @@ export default function ForgotPassword({ admin = false }) {
     });
   }
 
+  if (admin)
+    return (
+      <SignInFrame
+        title="Reset your administrator password"
+        subtitle="Contact a global administrator or your database operator to recover your account."
+      >
+        <div className="signin-form">
+          <Link to={loginPath}>Back to administrator sign in</Link>
+        </div>
+      </SignInFrame>
+    );
+
   return (
     <SignInFrame
       title="Reset your password"

@@ -160,7 +160,7 @@ public class LoginOrchestrationService {
             throw new SignInRejected(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Enter your GPF number or username.");
         reserve("reset:" + loginId, response);
         try {
-            var account = users.findByUsername(loginId).filter(u -> u.isEnabled() && !u.isInvestigator())
+            var account = users.findByUsername(loginId).filter(u -> u.isEnabled() && !u.isAdministrator() && !u.isInvestigator())
                     .orElseThrow(() -> new SignInRejected(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND",
                             "No active account has that GPF number or username."));
             return challenge(account, loginId, OneTimeCodes.Purpose.PASSWORD_RESET, request);
@@ -175,7 +175,7 @@ public class LoginOrchestrationService {
         String hash = newPasswordHash(pending, body);
         transactions.executeWithoutResult(status -> {
             var account = lockPendingAccount(pending);
-            if (account.isInvestigator())
+            if (account.isAdministrator() || account.isInvestigator())
                 throw new SignInRejected(HttpStatus.BAD_REQUEST, "NO_PENDING_SIGN_IN", "Contact your workspace operator.");
             // A new hash changes the credential stamp, which ends every existing session at its next request.
             account.changePasswordHash(hash);

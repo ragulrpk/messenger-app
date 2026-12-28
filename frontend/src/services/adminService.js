@@ -34,18 +34,36 @@ export const getPerson = (id) => read(`/people/${id}`);
 // { loginId, temporaryPassword }: shown once, never stored.
 export const createPerson = (details) => change("/people", details);
 export const updatePerson = (id, details) => change(`/people/${id}`, details);
+export async function listOrganisation() {
+  try {
+    return await read("/organisation");
+  } catch (error) {
+    if (error.status === 404 && error.code === "UNSUPPORTED_REQUEST") {
+      throw new Error(
+        "The running backend does not provide organisation data. Restart CTgram with the matching backend version.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+export const addOrganisation = (details) => change("/organisation", details);
 export const setPersonEnabled = (id, enabled) =>
   change(`/people/${id}/enabled`, { enabled });
-export const setPersonAdministrator = (id, administrator) =>
-  change(`/people/${id}/administrator`, { administrator });
+export const setPersonAdministrator = (id, role) =>
+  change(`/people/${id}/administrator`, {
+    administrator: role !== "employee",
+    scoped: role === "scoped",
+  });
 export const signOutPerson = (id) => change(`/people/${id}/sign-out`);
 export const resetPersonPassword = (id, newPassword) =>
   change(`/people/${id}/password-reset`, { newPassword });
 // A CSV without passwords; returns { imported, skipped: [{ line, reason }] }.
-export async function bulkAddPeople(file) {
+export async function bulkAddPeople(file, jurisdictionId) {
   const csrf = await csrfHeaders(loginUrl);
   const form = new FormData();
   form.set("file", file);
+  form.set("jurisdictionId", jurisdictionId);
   return request(`${base}/people/bulk`, {
     method: "POST",
     headers: csrf,

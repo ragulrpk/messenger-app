@@ -735,7 +735,7 @@
 .message-composer .send-button:hover:not(:disabled) {
   background: #884129;
 }
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .message-composer textarea,
   .search-field input {
     font-size: 16px;
@@ -754,7 +754,7 @@
     display: none;
   }
 }
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .messenger-topbar {
     height: 66px;
   }
@@ -1060,7 +1060,7 @@
   color: var(--muted);
   margin-top: 8px;
 }
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .messenger-chat {
     padding: 0;
   }
@@ -1287,7 +1287,7 @@
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .messenger-topbar {
     gap: 12px;
   }
@@ -2088,7 +2088,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (max-width: 700px) {
+@media (max-width: 800px) {
   .group-badge {
     font-size: 9px;
     padding: 0 6px;
@@ -2316,12 +2316,7 @@
 :root[data-theme="dark"] .message-search-result.active {
   background: #34433f;
 }
-@media (max-width: 1000px) and (min-width: 761px) {
-  .message-search {
-    flex-basis: 270px;
-  }
-}
-@media (max-width: 760px) {
+@media (max-width: 1100px) {
   .message-search {
     position: absolute;
     inset: 0;
@@ -2524,4 +2519,199 @@
   .chat-date-divider
   span {
   background: #283038;
+}
+
+/* Keep the list, thread and overlays usable from compact phones to wide screens. */
+.messenger-columns,
+.conversation-sidebar,
+.conversation-header,
+.message-timeline,
+.group-info-layout > *,
+.group-panel,
+.people-picker {
+  min-width: 0;
+}
+.chat-message {
+  min-width: 0;
+  max-width: min(80%, calc(100% - 44px));
+}
+.chat-filters button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.group-chips li,
+.group-info-heading,
+.shared-files-heading,
+.message-info-sections li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.group-chips li {
+  max-width: 100%;
+}
+.group-chips li button {
+  flex-shrink: 0;
+}
+.group-title-button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-settings .settings-panel {
+  max-width: calc(100vw - 24px);
+  max-height: min(calc(100dvh - 64px), calc(100svh - 64px));
+  overscroll-behavior: contain;
+}
+.clear-chat-dialog,
+.message-info-dialog {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.clear-chat-dialog-actions,
+.note-editor > div {
+  flex-wrap: wrap;
+}
+.chat-toast {
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .messenger-chat {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .messenger-topbar {
+    height: auto;
+    min-height: 50px;
+    padding-top: env(safe-area-inset-top);
+  }
+  .conversation-header {
+    flex-shrink: 0;
+    min-height: 56px;
+  }
+  .chat-messages {
+    overflow-x: hidden;
+    gap: 12px;
+  }
+  .chat-message {
+    max-width: min(90%, calc(100% - 44px));
+    padding-inline: 11px;
+  }
+  .message-composer {
+    min-width: 0;
+    margin-bottom: 6px;
+  }
+  .message-composer textarea,
+  .group-panel input,
+  .group-info input:not([type="checkbox"]),
+  .chat-tag-form input,
+  .bulk-add textarea,
+  .note-editor input[type="datetime-local"],
+  .theme-setting select {
+    font-size: 16px;
+  }
+  .message-composer .composer-help {
+    display: none;
+  }
+  .message-composer textarea {
+    min-height: 44px;
+    max-height: min(120px, 24dvh);
+  }
+  .message-composer .attach-button,
+  .message-composer .send-button {
+    width: 44px;
+    height: 44px;
+  }
+  .group-info .group-member-actions {
+    padding-left: 0;
+    flex-wrap: wrap;
+  }
+  .group-info .group-member-actions button {
+    white-space: normal;
+  }
+  .message-search {
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .message-search-result {
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 400px) {
+  .conversation-header {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .conversation-header > .chat-avatar {
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
+  }
+  .conversation-header .group-badge {
+    display: none;
+  }
+  .messenger-topbar .brand {
+    gap: 6px;
+    font-size: 21px;
+  }
+  .messenger-topbar .brand > img {
+    width: 34px;
+    height: 34px;
+  }
+  .chat-settings .settings-panel {
+    padding: 12px;
+  }
+}
+@media (pointer: coarse) {
+  .conversation-header .icon-button,
+  .chat-settings summary,
+  .group-info-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .message-actions {
+    right: -44px;
+  }
+  .chat-message.sent .message-actions {
+    left: -44px;
+  }
+  .message-actions > .message-actions-trigger {
+    width: 40px;
+    min-width: 40px;
+    height: 44px;
+  }
+  .chat-filters button,
+  .group-panel-actions button,
+  .group-info .group-member-actions button {
+    min-height: 44px;
+  }
+}
+@media (max-height: 500px) {
+  .messenger-topbar {
+    min-height: 44px;
+    height: auto;
+  }
+  .conversation-header {
+    padding-block: 4px;
+    min-height: 48px;
+  }
+  .message-composer .composer-help {
+    display: none;
+  }
+  .pending-attachments,
+  .mention-suggestions {
+    max-height: 20dvh;
+  }
+}
+
+.conversation-actions .conversation-menu {
+  position: fixed;
+  right: auto;
+  z-index: 40;
+  overscroll-behavior: contain;
 }

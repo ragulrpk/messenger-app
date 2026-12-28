@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Conversation, ConversationAction } from "../../types/chat";
 import { useChatTags } from "./useChatTags";
 // Render the menu of actions for one conversation.
@@ -19,6 +19,45 @@ export default function ConversationActions({
   const { tags, busy, assign } = useChatTags();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    function place() {
+      const anchor = trigger.current?.getBoundingClientRect();
+      const popup = menu.current;
+      if (!anchor || !popup) return;
+      const gap = 8;
+      const height = window.innerHeight;
+      const width = window.innerWidth;
+      popup.style.maxWidth = width - gap * 2 + "px";
+      popup.style.maxHeight = Math.max(0, height - gap * 2) + "px";
+      const bounds = popup.getBoundingClientRect();
+      const below = height - anchor.bottom - gap;
+      const above = anchor.top - gap;
+      const top =
+        below >= bounds.height || below >= above
+          ? anchor.bottom + gap
+          : anchor.top - bounds.height - gap;
+      popup.style.top =
+        Math.max(gap, Math.min(top, height - bounds.height - gap)) + "px";
+      popup.style.left =
+        Math.max(
+          gap,
+          Math.min(anchor.right - bounds.width, width - bounds.width - gap),
+        ) + "px";
+    }
+    place();
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    if (menu.current) observer?.observe(menu.current);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, tags.length]);
   useEffect(() => {
     if (!open) return;
     // Dismiss the action menu when a pointer press occurs outside it.
@@ -61,7 +100,8 @@ export default function ConversationActions({
       </button>
       {open && (
         <div
-          className="action-popover"
+          ref={menu}
+          className="action-popover conversation-menu"
           role="group"
           aria-label={`Actions for ${c.name}`}
         >

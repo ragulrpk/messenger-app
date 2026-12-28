@@ -2,6 +2,7 @@ export type ConversationType = "DIRECT" | "GROUP";
 export type PresenceStatus = "online" | "offline" | "meeting" | "busy";
 export interface UserProfile {
   administrator?: boolean;
+  scopedAdministrator?: boolean;
   investigator?: boolean;
   // The password is temporary and must be replaced before anything else works.
   mustChangePassword?: boolean;
@@ -20,6 +21,9 @@ export interface UserProfile {
   circle?: string;
   zone?: string;
   division?: string;
+  wing?: string;
+  level?: string;
+  jurisdictionId?: string;
   dateOfJoining?: string;
 }
 export interface User extends UserProfile {

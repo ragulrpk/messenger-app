@@ -22,6 +22,11 @@ public class AppUser {
     private Instant createdAt;
     @Column(nullable = false)
     private boolean administrator;
+    @Column(name = "scoped_administrator", nullable = false)
+    private boolean scopedAdministrator;
+    @ManyToOne
+    @JoinColumn(name = "jurisdiction_id")
+    private OrganisationJurisdiction jurisdiction;
     @Column(nullable = false)
     private boolean investigator;
     @Column(name = "must_change_password", nullable = false)
@@ -58,8 +63,16 @@ public class AppUser {
     public String getUsername() { return username; }
     /** Whether this account may administer accounts; granted and revoked by other administrators. */
     public boolean isAdministrator() { return administrator; }
+    public boolean isScopedAdministrator() { return scopedAdministrator; }
+    public boolean isGlobalAdministrator() { return administrator && !scopedAdministrator; }
+    public OrganisationJurisdiction getJurisdiction() { return jurisdiction; }
+    public void setJurisdiction(OrganisationJurisdiction jurisdiction) { this.jurisdiction = jurisdiction; }
     public boolean isInvestigator() { return investigator; }
-    public void setAdministrator(boolean administrator) { this.administrator = administrator; }
+    public void setAdministrator(boolean administrator) { setAdministrator(administrator, false); }
+    public void setAdministrator(boolean administrator, boolean scoped) {
+        this.administrator = administrator;
+        this.scopedAdministrator = administrator && scoped;
+    }
     /** Returns the name shown to other users. */
     public String getDisplayName() { return displayName; }
     public void rename(String displayName) { this.displayName = displayName; }

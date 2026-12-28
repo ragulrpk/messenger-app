@@ -52,10 +52,16 @@ class AdminConsoleTests {
     @Autowired EmployeeImport importer;
     @MockitoBean LoginRateLimiter limiter;
     UUID boss, member, other;
+    UUID jurisdiction = new com.ctd.demo.user.OrganisationJurisdiction("Territorial", "Circle", "North", "Zone A", "Circle A").getId();
+    UUID outside = new com.ctd.demo.user.OrganisationJurisdiction("Territorial", "Circle", "South", "Zone B", "Circle B").getId();
 
     @BeforeEach void seed() {
         clean();
         users.deleteAll();
+        db.update("DELETE FROM organisation_jurisdictions");
+        db.update("DELETE FROM public.jurisdictions");
+        db.update("INSERT INTO public.jurisdictions(wing,level,division,zone,circle) VALUES (?,?,?,?,?)", "Territorial", "Circle", "North", "Zone A", "Circle A");
+        db.update("INSERT INTO public.jurisdictions(wing,level,division,zone,circle) VALUES (?,?,?,?,?)", "Territorial", "Circle", "South", "Zone B", "Circle B");
         boss = account("boss", "boss@dept.in", true, ADMIN);
         member = account("member", "member@dept.in", false, PASSWORD);
         other = account("other", "other@dept.in", false, PASSWORD);
@@ -75,6 +81,9 @@ class AdminConsoleTests {
     }
     private String csrf(MockHttpSession session) throws Exception {
         return JsonPath.read(mvc.perform(get("/api/v1/users/csrf").session(session)).andReturn().getResponse().getContentAsString(), "$.token");
+    }
+    private String inJurisdiction(String json) {
+        return json.substring(0, json.length()-1) + ",\"jurisdictionId\":\"" + jurisdiction + "\"}";
     }
     private ResultActions send(MockHttpSession session, String path, String json) throws Exception {
         return mvc.perform(post(path).session(session).header("X-CSRF-TOKEN", csrf(session))
@@ -160,17 +169,35 @@ class AdminConsoleTests {
         read(admin(), API + "/people").andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(3));
     }
 
+    @Test void organisationMasterUsesDistinctDatabasePathsAndSupportsMissingLowerLevels() throws Exception {
+        var admin = admin();
+        db.update("INSERT INTO public.jurisdictions(wing,level,division,zone,circle) VALUES (?,?,?,?,?)",
+                "Territorial ", "Circle", "North", "Zone A", "Circle A");
+        db.update("INSERT INTO public.jurisdictions(wing,level,division,zone,circle) VALUES (?,?,?,?,?)",
+                "Intelligence ", "Division", "Chennai", null, null);
+        read(admin, API + "/organisation").andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].wing").value("Intelligence"))
+                .andExpect(jsonPath("$[0].level").value("Division"))
+                .andExpect(jsonPath("$[0].division").value("Chennai"));
+        var division = new com.ctd.demo.user.OrganisationJurisdiction("Intelligence", "Division", "Chennai", null, null);
+        send(admin, API + "/people", "{\"username\":\"newdivision\",\"name\":\"Division Officer\",\"email\":\"division@dept.in\",\"jurisdictionId\":\"" + division.getId() + "\"}")
+                .andExpect(status().isOk());
+        read(admin, API + "/people?q=newdivision").andExpect(jsonPath("$.items[0].wing").value("Intelligence"))
+                .andExpect(jsonPath("$.items[0].level").value("Division"));
+    }
+
     @Test void newPeopleStartWithATemporaryPasswordTheAdministratorCannotUse() throws Exception {
         var admin = admin();
         String body = "{\"gpfNumber\":\" tn-1234 \",\"name\":\"New Officer\",\"email\":\"New.Officer@Dept.in\",\"mobile\":\"9876543210\",\"cadre\":\"Deputy\"}";
-        String temporary = JsonPath.read(send(admin, API + "/people", body).andExpect(status().isOk())
+        String temporary = JsonPath.read(send(admin, API + "/people", inJurisdiction(body)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.loginId").value("tn-1234")).andReturn().getResponse().getContentAsString(), "$.temporaryPassword");
         // GPF number, email and mobile must each be unique.
-        send(admin, API + "/people", body).andExpect(status().isConflict());
-        send(admin, API + "/people", "{\"username\":\"clerk\",\"name\":\"C\",\"email\":\"new.officer@dept.in\"}").andExpect(status().isConflict());
-        send(admin, API + "/people", "{\"username\":\"clerk\",\"name\":\"C\",\"email\":\"c@dept.in\",\"mobile\":\"9876543210\"}")
+        send(admin, API + "/people", inJurisdiction(body)).andExpect(status().isConflict());
+        send(admin, API + "/people", inJurisdiction("{\"username\":\"clerk\",\"name\":\"C\",\"email\":\"new.officer@dept.in\"}")).andExpect(status().isConflict());
+        send(admin, API + "/people", inJurisdiction("{\"username\":\"clerk\",\"name\":\"C\",\"email\":\"c@dept.in\",\"mobile\":\"9876543210\"}"))
                 .andExpect(status().isConflict());
-        send(admin, API + "/people", "{\"username\":\"clerk\",\"name\":\"C\",\"email\":\"not-an-email\"}")
+        send(admin, API + "/people", inJurisdiction("{\"username\":\"clerk\",\"name\":\"C\",\"email\":\"not-an-email\"}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_DETAILS"));
         read(admin, API + "/people?q=deputy").andExpect(jsonPath("$.items.length()").value(0));
         read(admin, API + "/people?q=98765").andExpect(jsonPath("$.items[0].gpfNumber").value("TN-1234"))
@@ -249,7 +276,7 @@ class AdminConsoleTests {
                 + "GPF102,,Existing,member@dept.in,,\n"
                 + "GPF103,,Bad Mobile,bad@dept.in,12345,\n";
         mvc.perform(multipart(API + "/people/bulk").file(new MockMultipartFile("file", "people.csv", "text/csv", csv.getBytes()))
-                        .session(admin).header("X-CSRF-TOKEN", csrf(admin)))
+                        .param("jurisdictionId", jurisdiction.toString()).session(admin).header("X-CSRF-TOKEN", csrf(admin)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.imported").value(2))
                 .andExpect(jsonPath("$.skipped[0].line").value(4)).andExpect(jsonPath("$.skipped[1].line").value(5))
                 .andExpect(jsonPath("$.skipped[2].line").value(6));
@@ -258,7 +285,7 @@ class AdminConsoleTests {
         // Passwords are never accepted through the browser.
         mvc.perform(multipart(API + "/people/bulk").file(new MockMultipartFile("file", "p.csv", "text/csv",
                         "username,name,email,password\nx1,X,x@dept.in,secret\n".getBytes()))
-                        .session(admin).header("X-CSRF-TOKEN", csrf(admin)))
+                        .param("jurisdictionId", jurisdiction.toString()).session(admin).header("X-CSRF-TOKEN", csrf(admin)))
                 .andExpect(status().isBadRequest());
     }
 

@@ -438,3 +438,14 @@
 :root[data-theme="dark"] .idle-warning button {
   color: #171b20;
 }
+
+@media (max-width: 480px) {
+  .idle-warning {
+    flex-wrap: wrap;
+    max-width: calc(100vw - 24px);
+    overflow-wrap: anywhere;
+  }
+  .idle-warning button {
+    min-height: 44px;
+  }
+}

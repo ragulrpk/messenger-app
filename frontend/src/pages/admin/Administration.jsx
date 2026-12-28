@@ -6,6 +6,7 @@ import AdminPeople from "./AdminPeople";
 import AdminGroups from "./AdminGroups";
 import AdminActivity from "./AdminActivity";
 import AdminInvestigations from "./AdminInvestigations";
+import AdminOrganisation from "./AdminOrganisation";
 import "../profile/Profile.css";
 
 const TABS = [
@@ -13,6 +14,7 @@ const TABS = [
   ["create-user", "Create user"],
   ["groups", "Groups"],
   ["activity", "Activity"],
+  ["organisation", "Organisation master"],
 ];
 
 // Workspace administration, like Slack or Teams: people, groups and an
@@ -24,9 +26,11 @@ export default function Administration() {
   const heading = useRef(null);
   useEffect(() => heading.current?.focus(), []);
   if (user?.administrator !== true) return <Navigate to="/chat" replace />;
-  const tabs = user.investigator
-    ? [...TABS, ["investigations", "Investigations"]]
-    : TABS;
+  const tabs = user.scopedAdministrator
+    ? TABS.slice(0, 2)
+    : user.investigator
+      ? [...TABS, ["investigations", "Investigations"]]
+      : TABS;
   const activeTab = tabs.some(([id]) => id === tab) ? tab : "people";
 
   return (
@@ -37,13 +41,18 @@ export default function Administration() {
       </header>
       <main className="profile-content" aria-labelledby="admin-title">
         <div className="profile-heading">
-          <span>ADMINISTRATION</span>
+          <span>
+            {user.scopedAdministrator
+              ? "SECOND-LEVEL ADMINISTRATION"
+              : "GLOBAL ADMINISTRATION"}
+          </span>
           <h1 id="admin-title" ref={heading} tabIndex={-1}>
             Workspace
           </h1>
           <p>
-            Manage people and groups. Every change is recorded and visible to
-            all administrators.
+            {user.scopedAdministrator
+              ? `Manage employees in ${[user.wing, user.level, user.division, user.zone, user.circle].filter(Boolean).join(" / ") || "your assigned organisation"}.`
+              : "Manage people, groups and organisation master data. Review administrative activity across the workspace."}
           </p>
         </div>
         <div className="admin-tabs" role="tablist" aria-label="Administration">
@@ -74,6 +83,7 @@ export default function Administration() {
           {activeTab === "groups" && <AdminGroups />}
           {activeTab === "activity" && <AdminActivity />}
           {activeTab === "investigations" && <AdminInvestigations />}
+          {activeTab === "organisation" && <AdminOrganisation />}
         </div>
       </main>
     </div>

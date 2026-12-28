@@ -59,11 +59,23 @@ test("administrators manage people and groups, and temporary passwords are shown
           401,
         );
     }
+    if (path === "/api/v1/admin/organisation")
+      return json([
+        {
+          id: "j1",
+          division: "North",
+          zone: "Z1",
+          circle: "C1",
+          wing: "Territorial",
+          level: "Circle",
+        },
+      ]);
     if (path === "/api/v1/admin/people" && options.method !== "POST")
       return json({ items: people, hasMore: false });
     if (path === "/api/v1/admin/people") {
       assert.equal(body.gpfNumber, "TN200");
       assert.equal(body.username, "");
+      assert.equal(body.jurisdictionId, "j1");
       return json({ loginId: "tn200", temporaryPassword: "Temp-Pass-1234567" });
     }
     if (path === "/api/v1/admin/people/clerk1")
@@ -176,6 +188,19 @@ test("administrators manage people and groups, and temporary passwords are shown
     await input("admin-new-gpfNumber", "TN200");
     await input("admin-new-name", "New Officer");
     await input("admin-new-email", "new@dept.in");
+    for (const [field, value] of [
+      ["wing", "Territorial"],
+      ["level", "Circle"],
+      ["division", "North"],
+      ["zone", "Z1"],
+      ["circle", "C1"],
+    ]) {
+      await act(async () => {
+        const select = document.getElementById("admin-new-org-" + field);
+        select.value = value;
+        select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      });
+    }
     await submit("admin-new-name");
     assert.match(text(), /Temp-Pass-1234567/);
     await click("Done");

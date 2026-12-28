@@ -62,7 +62,7 @@ test("employees, administrators and forgotten passwords each have their own sign
   assert.doesNotMatch(admin, /href="\/login"|Employee sign-in/);
   assert.match(admin, /href="\/admin\/forgot-password"/);
   const adminForgot = render("/admin/forgot-password", signedOut);
-  assert.match(adminForgot, /Administrator username/);
+  assert.match(adminForgot, /Contact a global administrator/);
   assert.match(adminForgot, /href="\/admin\/login"/);
   const forgot = render("/forgot-password", signedOut);
   assert.match(forgot, /Reset your password/);

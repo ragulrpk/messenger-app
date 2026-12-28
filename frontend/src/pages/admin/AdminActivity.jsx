@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getAuditLog, getSignIns } from "../../services/adminService";
 
 const ACTIONS = {
+  ORGANISATION_CREATED: "added an organisation combination",
   ACCOUNT_CREATED: "added",
   ACCOUNTS_IMPORTED: "imported accounts",
   ACCOUNT_UPDATED: "edited the details of",

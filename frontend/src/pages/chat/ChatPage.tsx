@@ -313,7 +313,7 @@ export default function ChatPage({
       await chat.reveal(selectedId, message.sequence);
       if (
         request === jumpVersion.current &&
-        window.matchMedia?.("(max-width: 760px)").matches
+        window.matchMedia?.("(max-width: 1100px)").matches
       ) {
         setSearchId(null);
         setFilesId(null);

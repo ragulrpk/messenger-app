@@ -61,9 +61,11 @@ export default function Profile() {
       fields: [
         ["Cadre", user.cadre],
         ["Designation", user.designation],
-        ["Circle", user.circle],
-        ["Zone", user.zone],
+        ["Wing", user.wing],
+        ["Level", user.level],
         ["Division", user.division],
+        ["Zone", user.zone],
+        ["Circle", user.circle],
       ],
     },
   ];

@@ -3,6 +3,7 @@ import {
   bulkAddPeople,
   createPerson,
   getPerson,
+  listOrganisation,
   listPeople,
   resetPersonPassword,
   setPersonAdministrator,
@@ -11,6 +12,7 @@ import {
   updatePerson,
 } from "../../services/adminService";
 import useAdminAction from "./useAdminAction";
+import OrganisationFields from "./OrganisationFields";
 import {
   newPasswordError,
   passwordPolicy,
@@ -24,7 +26,19 @@ const EMPTY = {
   email: "",
   mobile: "",
   cadre: "",
+  role: "employee",
 };
+
+function organisationSelection(person = {}) {
+  return {
+    wing: person.wing ?? "",
+    level: person.level ?? "",
+    division: person.division ?? "",
+    zone: person.zone ?? "",
+    circle: person.circle ?? "",
+    jurisdictionId: person.jurisdictionId ?? "",
+  };
+}
 
 function TextField({ id, label, value, onChange, disabled, ...input }) {
   return (
@@ -66,7 +80,15 @@ export default function AdminPeople({ self, creating = false }) {
   const [page, setPage] = useState({ items: [], hasMore: false });
   const [selected, setSelected] = useState(null);
   const [edit, setEdit] = useState(null);
-  const [draft, setDraft] = useState(EMPTY);
+  const [draft, setDraft] = useState(() => ({
+    ...EMPTY,
+    organisation: organisationSelection(self.scopedAdministrator ? self : {}),
+  }));
+  const [paths, setPaths] = useState([]);
+  const [bulkOrganisation, setBulkOrganisation] = useState(() =>
+    organisationSelection(self.scopedAdministrator ? self : {}),
+  );
+  const [role, setRole] = useState("employee");
   const [issued, setIssued] = useState(null);
   const [report, setReport] = useState(null);
   const [file, setFile] = useState(null);
@@ -74,6 +96,17 @@ export default function AdminPeople({ self, creating = false }) {
   const [resetNotice, setResetNotice] = useState("");
   const [confirmation, setConfirmation] = useState(null);
   const dialog = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    listOrganisation().then(
+      (found) => active && setPaths(found),
+      (failure) => active && setError(failure.message),
+    );
+    return () => {
+      active = false;
+    };
+  }, [setError]);
 
   useEffect(() => {
     if (!confirmation) return;
@@ -127,7 +160,15 @@ export default function AdminPeople({ self, creating = false }) {
       email: email ?? "",
       mobile: mobile ?? "",
       cadre: cadre ?? "",
+      organisation: organisationSelection(detail.person),
     });
+    setRole(
+      detail.person.administrator
+        ? detail.person.scopedAdministrator
+          ? "scoped"
+          : "global"
+        : "employee",
+    );
   }
 
   // Applies an account action and refreshes the details and list.
@@ -161,9 +202,13 @@ export default function AdminPeople({ self, creating = false }) {
 
   async function add(event) {
     event.preventDefault();
-    const { hasGpf, gpfNumber, username, ...details } = draft;
+    const { hasGpf, gpfNumber, username, organisation, role, ...details } =
+      draft;
     const validation =
       validateDetails(details) ||
+      (!organisation.jurisdictionId
+        ? "Select a valid organisation combination."
+        : "") ||
       (hasGpf
         ? !/^[a-z0-9._-]{3,32}$/i.test(gpfNumber.trim())
           ? "Enter a valid GPF number (3–32 characters)."
@@ -180,17 +225,24 @@ export default function AdminPeople({ self, creating = false }) {
         ...details,
         gpfNumber: hasGpf ? gpfNumber : "",
         username: hasGpf ? "" : username,
+        jurisdictionId: organisation.jurisdictionId,
+        role: self.scopedAdministrator ? "employee" : role,
       }),
     );
     if (!result) return;
     setIssued(result);
-    setDraft(EMPTY);
+    setDraft({
+      ...EMPTY,
+      organisation: organisationSelection(self.scopedAdministrator ? self : {}),
+    });
   }
 
   async function upload(event) {
     event.preventDefault();
-    if (!file) return;
-    const result = await run(() => bulkAddPeople(file));
+    if (!file || !bulkOrganisation.jurisdictionId) return;
+    const result = await run(() =>
+      bulkAddPeople(file, bulkOrganisation.jurisdictionId),
+    );
     if (!result) return;
     setReport(result);
   }
@@ -269,7 +321,13 @@ export default function AdminPeople({ self, creating = false }) {
                         {p.cadre ? ` · ${p.cadre}` : ""}
                       </span>
                       <span className="admin-badges">
-                        {p.administrator && <span>Administrator</span>}
+                        {p.administrator && (
+                          <span>
+                            {p.scopedAdministrator
+                              ? "Second-level administrator"
+                              : "Global administrator"}
+                          </span>
+                        )}
                         {!p.enabled && <span>Disabled</span>}
                         {p.mustChangePassword && <span>Password not set</span>}
                       </span>
@@ -300,7 +358,14 @@ export default function AdminPeople({ self, creating = false }) {
                               setError(validation);
                               return;
                             }
-                            void act(null, () => updatePerson(person.id, edit));
+                            const { organisation, ...details } = edit;
+                            void act(null, () =>
+                              updatePerson(person.id, {
+                                ...details,
+                                jurisdictionId:
+                                  organisation.jurisdictionId || null,
+                              }),
+                            );
                           }}
                         >
                           <TextField
@@ -357,6 +422,18 @@ export default function AdminPeople({ self, creating = false }) {
                               }
                             />
                           ))}
+                          <OrganisationFields
+                            paths={paths}
+                            value={edit.organisation}
+                            prefix="admin-edit-org"
+                            disabled={pending || self.scopedAdministrator}
+                            onChange={(organisation) =>
+                              setEdit((previous) => ({
+                                ...previous,
+                                organisation,
+                              }))
+                            }
+                          />
                           <div className="password-actions">
                             <button type="submit" disabled={pending}>
                               Save details
@@ -418,26 +495,42 @@ export default function AdminPeople({ self, creating = false }) {
                                 Reset password
                               </button>
                             )}
-                            <button
-                              type="button"
-                              disabled={pending}
-                              onClick={() =>
-                                act(
-                                  person.administrator
-                                    ? `Remove administrator access from ${person.name}?`
-                                    : `Make ${person.name} an administrator? They will sign in on the administrator page with a code sent to ${person.email}.`,
-                                  () =>
-                                    setPersonAdministrator(
-                                      person.id,
-                                      !person.administrator,
-                                    ),
-                                )
-                              }
-                            >
-                              {person.administrator
-                                ? "Remove administrator"
-                                : "Make administrator"}
-                            </button>
+                            {!self.scopedAdministrator && (
+                              <div className="password-field admin-role-control">
+                                <label htmlFor="admin-edit-role">
+                                  Account role
+                                </label>
+                                <select
+                                  id="admin-edit-role"
+                                  value={role}
+                                  disabled={pending}
+                                  onChange={(event) =>
+                                    setRole(event.target.value)
+                                  }
+                                >
+                                  <option value="employee">Employee</option>
+                                  <option value="scoped">
+                                    Second-level administrator
+                                  </option>
+                                  <option value="global">
+                                    Global administrator
+                                  </option>
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={pending}
+                                  onClick={() =>
+                                    act(
+                                      `Change ${person.name}'s account role? They will be signed out.`,
+                                      () =>
+                                        setPersonAdministrator(person.id, role),
+                                    )
+                                  }
+                                >
+                                  Save role
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
                         {reset && (
@@ -646,6 +739,28 @@ export default function AdminPeople({ self, creating = false }) {
                   }
                 />
               ))}
+              <OrganisationFields
+                paths={paths}
+                value={draft.organisation}
+                prefix="admin-new-org"
+                disabled={pending || self.scopedAdministrator}
+                onChange={set("organisation")}
+              />
+              {!self.scopedAdministrator && (
+                <div className="password-field">
+                  <label htmlFor="admin-new-role">Account role</label>
+                  <select
+                    id="admin-new-role"
+                    value={draft.role}
+                    disabled={pending}
+                    onChange={(event) => set("role")(event.target.value)}
+                  >
+                    <option value="employee">Employee</option>
+                    <option value="scoped">Second-level administrator</option>
+                    <option value="global">Global administrator</option>
+                  </select>
+                </div>
+              )}
               <div className="password-actions">
                 <button type="submit" disabled={pending}>
                   Add person
@@ -664,6 +779,13 @@ export default function AdminPeople({ self, creating = false }) {
               </p>
             </header>
             <form className="password-form" onSubmit={upload}>
+              <OrganisationFields
+                paths={paths}
+                value={bulkOrganisation}
+                prefix="admin-bulk-org"
+                disabled={pending || self.scopedAdministrator}
+                onChange={setBulkOrganisation}
+              />
               <div className="password-field">
                 <label htmlFor="admin-bulk-file">CSV file</label>
                 <input
@@ -675,7 +797,12 @@ export default function AdminPeople({ self, creating = false }) {
                 />
               </div>
               <div className="password-actions">
-                <button type="submit" disabled={pending || !file}>
+                <button
+                  type="submit"
+                  disabled={
+                    pending || !file || !bulkOrganisation.jurisdictionId
+                  }
+                >
                   Add from file
                 </button>
               </div>

@@ -459,3 +459,44 @@ a.signin-submit {
     padding-top: 14px;
   }
 }
+
+.signin-panel,
+.signin-form {
+  min-width: 0;
+}
+.signin-panel {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 360px) {
+  .signin-screen {
+    padding-inline: 10px;
+  }
+  .signin-panel {
+    padding-inline: 16px;
+  }
+  .signin-heading h1 {
+    font-size: 28px;
+  }
+}
+@media (pointer: coarse) {
+  .signin-field input {
+    font-size: 16px;
+  }
+  .signin-password button {
+    min-height: 40px;
+  }
+}
+
+.signin-screen {
+  padding-left: max(clamp(10px, 4vw, 18px), env(safe-area-inset-left));
+  padding-right: max(clamp(10px, 4vw, 18px), env(safe-area-inset-right));
+  padding-top: max(24px, env(safe-area-inset-top));
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+
+@media (max-height: 620px) {
+  .signin-screen {
+    padding-top: max(14px, env(safe-area-inset-top));
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+}

@@ -137,6 +137,8 @@ function readUser(data) {
   if (typeof data.user.administrator === "boolean")
     profile.administrator = data.user.administrator;
   if (data.user.investigator === true) profile.investigator = true;
+  if (data.user.scopedAdministrator === true)
+    profile.scopedAdministrator = true;
   // A temporary password allows nothing but choosing a new one (the server enforces it).
   if (data.user.mustChangePassword === true) profile.mustChangePassword = true;
   // When an administrator last reset the password, so the owner always learns of it.
@@ -155,6 +157,9 @@ function readUser(data) {
     "circle",
     "zone",
     "division",
+    "wing",
+    "level",
+    "jurisdictionId",
     "dateOfJoining",
   ]) {
     if (typeof data.user[field] === "string" && data.user[field].trim())

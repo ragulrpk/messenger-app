@@ -245,7 +245,8 @@
 .password-field label {
   font-size: 13px;
 }
-.password-field input {
+.password-field input,
+.password-field select {
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--line);
@@ -504,4 +505,128 @@
 }
 .investigation-transcript p {
   white-space: pre-wrap;
+}
+
+.admin-organisation-fields {
+  display: grid;
+  gap: 12px;
+}
+.admin-organisation-table {
+  overflow-x: auto;
+  margin-top: 24px;
+}
+.admin-organisation-table table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.admin-organisation-table th,
+.admin-organisation-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.profile-content,
+.profile-section,
+.password-form,
+.admin-organisation-fields,
+.admin-organisation-table,
+.admin-search,
+.admin-choice,
+.admin-row {
+  min-width: 0;
+}
+.profile-section,
+.profile-heading,
+.admin-row,
+.admin-error,
+.password-notice {
+  overflow-wrap: anywhere;
+}
+.password-form > *,
+.password-field input,
+.password-field select,
+.admin-choice {
+  max-width: 100%;
+}
+.admin-organisation-table {
+  overflow-x: auto;
+}
+.admin-organisation-table table {
+  min-width: 600px;
+}
+.admin-confirm-dialog {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.admin-tabs button,
+.password-actions button,
+.admin-search button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 800px) {
+  .admin-organisation-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .profile-topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .profile-topbar a {
+    min-height: 44px;
+    align-items: center;
+  }
+  .password-form {
+    padding: 16px;
+    gap: 14px;
+  }
+  .password-field input,
+  .password-field select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .admin-accounts .password-actions button,
+  .password-actions button,
+  .admin-tabs button,
+  .admin-search button {
+    min-height: 44px;
+  }
+  .admin-tabs {
+    gap: 6px;
+  }
+  .admin-tabs button {
+    padding-inline: 12px;
+  }
+  .admin-audit {
+    padding-inline: 16px;
+  }
+  .admin-confirm-dialog {
+    padding: 18px;
+  }
+}
+@media (max-width: 360px) {
+  .profile-content {
+    padding-inline: 10px;
+  }
+  .password-form,
+  .profile-section > header,
+  .profile-section dl {
+    padding-inline: 12px;
+  }
+  .admin-search {
+    flex-wrap: wrap;
+  }
+  .admin-search input {
+    flex-basis: 100%;
+  }
+}
+
+.profile-page {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
